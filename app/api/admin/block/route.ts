@@ -21,13 +21,13 @@ export async function POST(req: Request) {
 
   const [championship] = requestedChampId
     ? await sql`
-        select id, total_rounds, games_per_round
+        select id, total_rounds
         from public.championships
         where id = ${requestedChampId}
         limit 1
       `
     : await sql`
-        select id, total_rounds, games_per_round
+        select id, total_rounds
         from public.championships
         order by active desc, year desc, created_at desc
         limit 1
@@ -38,7 +38,6 @@ export async function POST(req: Request) {
   }
 
   const maxRounds = Number(championship.total_rounds);
-  const expectedGames = Number(championship.games_per_round);
 
   if (!round || !Number.isInteger(round) || round < 1 || round > maxRounds) {
     return NextResponse.json(
@@ -47,14 +46,21 @@ export async function POST(req: Request) {
     );
   }
 
-  if (!Array.isArray(games) || games.length !== expectedGames) {
+  if (!Array.isArray(games) || games.length < 1 || games.length > 30) {
     return NextResponse.json(
-      { error: `Informe exatamente ${expectedGames} jogos` },
+      { error: "Informe entre 1 e 30 jogos para a rodada." },
       { status: 400 }
     );
   }
 
-  // garante o bloco dentro deste campeonato
+  // Valida campos antes de gravar qualquer coisa
+  for (const g of games) {
+    if (!(g.kickoff_at ?? "").trim() || !(g.team1 ?? "").trim() || !(g.team2 ?? "").trim()) {
+      return NextResponse.json({ error: "Há jogo com data/hora ou times vazios." }, { status: 400 });
+    }
+  }
+
+  // Garante o bloco dentro deste campeonato
   const [block] = await sql`
     insert into public.blocks (championship_id, round)
     values (${championship.id}, ${round})
@@ -62,22 +68,19 @@ export async function POST(req: Request) {
     returning id, round
   `;
 
-  // Se a rodada já existe (tem jogos), exige que venham todos os IDs
-  const [cnt] = await sql`
-    select count(*)::int as n
-    from public.games
-    where block_id = ${block.id}
-  `;
-  const existingCount = cnt?.n ?? 0;
-
-  if (existingCount > 0) {
-    const ids = games.map((g) => (g.id ?? "").trim()).filter(Boolean);
-    if (ids.length !== existingCount) {
-      return NextResponse.json(
-        { error: `Rodada já existe. Para editar, envie os ${existingCount} IDs.` },
-        { status: 400 }
-      );
-    }
+  // Se a rodada já existia e o usuário removeu algum jogo da lista, apaga os que sobraram
+  const keptIds = games.map((g) => (g.id ?? "").trim()).filter(Boolean);
+  if (keptIds.length > 0) {
+    await sql`
+      delete from public.games
+      where block_id = ${block.id}
+        and not (id = any(${keptIds}::uuid[]))
+    `;
+  } else {
+    await sql`
+      delete from public.games
+      where block_id = ${block.id}
+    `;
   }
 
   for (const g of games) {
@@ -85,10 +88,6 @@ export async function POST(req: Request) {
     const kickoff = (g.kickoff_at ?? "").trim();
     const team1 = (g.team1 ?? "").trim();
     const team2 = (g.team2 ?? "").trim();
-
-    if (!kickoff || !team1 || !team2) {
-      return NextResponse.json({ error: "Jogo com campos vazios" }, { status: 400 });
-    }
 
     if (id) {
       const updated = await sql`

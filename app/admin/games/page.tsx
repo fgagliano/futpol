@@ -89,7 +89,6 @@ export default function AdminGamesPage() {
   const [championships, setChampionships] = useState<Championship[]>([]);
   const [selectedChampId, setSelectedChampId] = useState<string>("");
 
-  // Formulário de criação/edição de campeonato
   const [showChampForm, setShowChampForm] = useState(false);
   const [editingChampId, setEditingChampId] = useState<string | null>(null);
   const [champName, setChampName] = useState("");
@@ -116,22 +115,29 @@ export default function AdminGamesPage() {
   );
 
   const totalRounds = currentChamp?.total_rounds ?? 38;
-  const gamesPerRound = currentChamp?.games_per_round ?? 5;
 
   const hasIds = useMemo(() => games.length > 0 && games.every((g) => !!g.id), [games]);
 
   const canSaveGames = useMemo(() => {
     if (!selectedChampId || !round || round < 1 || round > totalRounds) return false;
-    if (games.length !== gamesPerRound) return false;
+    if (games.length < 1) return false;
     return games.every(
       (g) => g.kickoff_at.trim() && g.team1.trim().length >= 2 && g.team2.trim().length >= 2
     );
-  }, [selectedChampId, round, totalRounds, games, gamesPerRound]);
+  }, [selectedChampId, round, totalRounds, games]);
 
   const isEmptyRound = useMemo(() => games.every((g) => !g.id), [games]);
 
   function setGame(i: number, patch: Partial<GameForm>) {
     setGames((prev) => prev.map((g, idx) => (idx === i ? { ...g, ...patch } : g)));
+  }
+
+  function addGameSlot() {
+    setGames((prev) => [...prev, ...emptyGames(1)]);
+  }
+
+  function removeGameSlot(index: number) {
+    setGames((prev) => (prev.length <= 1 ? prev : prev.filter((_, idx) => idx !== index)));
   }
 
   async function fetchChampionships(preferredId?: string) {
@@ -166,20 +172,21 @@ export default function AdminGamesPage() {
       );
       const j = (await r.json()) as ApiByRoundResp;
 
-      const count = champ.games_per_round || 5;
+      const defaultCount = champ.games_per_round || 5;
 
-      if (!j.block) {
+      if (!j.block || !j.games || j.games.length === 0) {
         setRound(rnd);
-        setGames(emptyGames(count));
-        setMsg(`Rodada ${rnd} ainda não cadastrada. Preencha os ${count} jogos e salve a estrutura.`);
+        setGames(emptyGames(defaultCount));
+        setMsg(
+          `Rodada ${rnd} ainda não cadastrada. Iniciada com ${defaultCount} jogo(s) padrão (você pode adicionar ou remover).`
+        );
         setMsgKind("ok");
         return;
       }
 
       setRound(j.block.round);
 
-      const base = (j.games || []).slice(0, count);
-      const mapped: GameForm[] = base.map((g) => ({
+      const mapped: GameForm[] = j.games.map((g) => ({
         id: g.id,
         kickoff_at: isoToDatetimeLocal(g.kickoff_at),
         team1: g.team1 ?? "",
@@ -188,10 +195,8 @@ export default function AdminGamesPage() {
         score2: g.score2 === null || g.score2 === undefined ? "" : String(g.score2),
       }));
 
-      while (mapped.length < count) mapped.push(...emptyGames(count - mapped.length));
-
       setGames(mapped);
-      setMsg(`Rodada ${j.block.round} carregada.`);
+      setMsg(`Rodada ${j.block.round} carregada (${mapped.length} jogo(s)).`);
       setMsgKind("ok");
     } catch {
       setMsg("Falha ao carregar a rodada (rede/servidor).");
@@ -327,7 +332,7 @@ export default function AdminGamesPage() {
         return;
       }
 
-      setMsg(`✅ Estrutura salva (rodada ${round}).`);
+      setMsg(`✅ Estrutura salva (rodada ${round} • ${games.length} jogo(s)).`);
       setMsgKind("ok");
       await loadRound(round);
     } catch (e: any) {
@@ -346,7 +351,7 @@ export default function AdminGamesPage() {
 
     try {
       if (!hasIds) {
-        setMsg("Ainda não existem jogos salvos nessa rodada. Salve a estrutura primeiro.");
+        setMsg("Clique primeiro em 'Salvar jogos' para gravar a estrutura da rodada.");
         setMsgKind("err");
         return;
       }
@@ -429,7 +434,7 @@ export default function AdminGamesPage() {
               >
                 {championships.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.name} ({c.year}) — {c.active ? "Ativo" : "Encerrado"} [{c.total_rounds} rod. / {c.games_per_round} jogos]
+                    {c.name} ({c.year}) — {c.active ? "Ativo" : "Encerrado"} [{c.total_rounds} rod. / padrão {c.games_per_round} jogos]
                   </option>
                 ))}
               </select>
@@ -467,7 +472,7 @@ export default function AdminGamesPage() {
                   <input
                     value={champName}
                     onChange={(e) => setChampName(e.target.value)}
-                    placeholder="Ex.: Brasileirão Série A"
+                    placeholder="Ex.: Baianão"
                     className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
                   />
                 </div>
@@ -493,7 +498,9 @@ export default function AdminGamesPage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold uppercase text-slate-600">Jogos por Rodada</label>
+                  <label className="block text-xs font-semibold uppercase text-slate-600">
+                    Jogos por Rodada (padrão inicial)
+                  </label>
                   <input
                     type="number"
                     value={champGamesPerRound}
@@ -554,11 +561,11 @@ export default function AdminGamesPage() {
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <div className="text-sm font-semibold text-slate-800">Rodada</div>
-              <div className="mt-2 flex items-center gap-2">
+              <div className="mt-2 flex flex-wrap items-center gap-2">
                 <select
                   value={round}
                   onChange={(e) => loadRound(Number(e.target.value))}
-                  className="w-44 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-40 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 >
                   {Array.from({ length: totalRounds }).map((_, i) => {
                     const rnd = i + 1;
@@ -571,10 +578,19 @@ export default function AdminGamesPage() {
                 </select>
 
                 {isEmptyRound ? <Pill kind="warn">não cadastrada</Pill> : <Pill kind="ok">carregada</Pill>}
+                <Pill kind="info">{games.length} jogo(s) na tela</Pill>
               </div>
             </div>
 
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={addGameSlot}
+                className="rounded-2xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 shadow-sm hover:bg-slate-50"
+              >
+                + Adicionar jogo
+              </button>
+
               <button
                 onClick={saveGamesStructure}
                 disabled={!canSaveGames || busySaveGames}
@@ -593,7 +609,7 @@ export default function AdminGamesPage() {
           {msg && msgKind && <Notice kind={msgKind} text={msg} />}
 
           <div className="mt-3 text-xs text-slate-500">
-            <span className="font-semibold">Salvar jogos</span> cria/atualiza kickoff e times ({gamesPerRound} jogos). O botão “Salvar” ao lado do placar salva <code>score1/score2</code>.
+            Use <b>+ Adicionar jogo</b> ou <b>Remover</b> para ajustar a quantidade de jogos desta rodada (ex.: 9 na fase de grupos, 5 numa rodada menor, 2 na semifinal ou 1 na final) e clique em <b>Salvar jogos</b>.
           </div>
         </div>
 
@@ -608,13 +624,23 @@ export default function AdminGamesPage() {
                     {g.id ? (
                       <span className="inline-flex items-center gap-2">
                         <Pill kind="info">id ok</Pill>
-                        <span className="truncate max-w-[220px] sm:max-w-[420px]">{g.id}</span>
+                        <span className="truncate max-w-[200px] sm:max-w-[380px]">{g.id}</span>
                       </span>
                     ) : (
                       <Pill kind="warn">sem id (ainda não salvo)</Pill>
                     )}
                   </div>
                 </div>
+
+                {games.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => removeGameSlot(i)}
+                    className="rounded-xl bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 ring-1 ring-rose-100 hover:bg-rose-100"
+                  >
+                    Remover
+                  </button>
+                )}
               </div>
 
               <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -637,7 +663,7 @@ export default function AdminGamesPage() {
                   <input
                     value={g.team1}
                     onChange={(e) => setGame(i, { team1: e.target.value })}
-                    placeholder="Ex.: Palmeiras"
+                    placeholder="Ex.: Bahia"
                     className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
@@ -649,7 +675,7 @@ export default function AdminGamesPage() {
                   <input
                     value={g.team2}
                     onChange={(e) => setGame(i, { team2: e.target.value })}
-                    placeholder="Ex.: Corinthians"
+                    placeholder="Ex.: Vitória"
                     className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
