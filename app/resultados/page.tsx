@@ -4,10 +4,20 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 
 type OneXTwo = "1" | "X" | "2";
 
+type Championship = {
+  id: string;
+  name: string;
+  year: number;
+  active: boolean;
+  total_rounds: number;
+  games_per_round: number;
+};
+
 type Resp = {
+  championship?: Championship;
   round: number;
-  isRevealed: boolean; // ✅ vem do /api/results/by-round
-  kickoffMin?: string | null; // opcional
+  isRevealed: boolean;
+  kickoffMin?: string | null;
   players: { id: string; name: string }[];
   games: {
     id: string;
@@ -51,24 +61,36 @@ function pickBadge(pick: OneXTwo | null) {
   if (!pick) return "bg-slate-100 text-slate-600 ring-slate-200";
   if (pick === "1") return "bg-emerald-50 text-emerald-700 ring-emerald-100";
   if (pick === "2") return "bg-blue-50 text-blue-700 ring-blue-100";
-  return "bg-amber-50 text-amber-800 ring-amber-100"; // X
+  return "bg-amber-50 text-amber-800 ring-amber-100";
 }
 
 const NEUTRAL_BADGE = "bg-slate-100 text-slate-600 ring-slate-200";
 
 export default function ResultadosPage() {
+  const [championships, setChampionships] = useState<Championship[]>([]);
+  const [selectedChampId, setSelectedChampId] = useState<string>("");
+
   const [round, setRound] = useState(1);
   const [data, setData] = useState<Resp | null>(null);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  async function load(rnd: number) {
+  const currentChamp = useMemo(
+    () => championships.find((c) => c.id === selectedChampId) ?? null,
+    [championships, selectedChampId]
+  );
+
+  const totalRounds = currentChamp?.total_rounds ?? 38;
+
+  async function load(rnd: number, champId: string = selectedChampId) {
+    if (!champId) return;
     setLoading(true);
     setErr(null);
     try {
-      const r = await fetch(`/api/results/by-round?round=${rnd}&ts=${Date.now()}`, {
-        cache: "no-store",
-      });
+      const r = await fetch(
+        `/api/results/by-round?championshipId=${encodeURIComponent(champId)}&round=${rnd}&ts=${Date.now()}`,
+        { cache: "no-store" }
+      );
       const j = await r.json();
       if (!r.ok) {
         setErr(j?.error || "Erro ao carregar");
@@ -84,19 +106,37 @@ export default function ResultadosPage() {
     }
   }
 
-  // ✅ abre na maior rodada que tenha jogos cadastrados
+  async function initForChampionship(champ: Championship) {
+    try {
+      const r = await fetch(
+        `/api/admin/last-round?championshipId=${encodeURIComponent(champ.id)}&ts=${Date.now()}`,
+        { cache: "no-store" }
+      );
+      const j = await r.json();
+      const latest = Number(j?.lastRound ?? 1) || 1;
+      setRound(latest);
+      await load(latest, champ.id);
+    } catch {
+      setRound(1);
+      await load(1, champ.id);
+    }
+  }
+
   useEffect(() => {
     (async () => {
       try {
-        const r = await fetch(`/api/round/latest?ts=${Date.now()}`, { cache: "no-store" });
+        const r = await fetch(`/api/championships?ts=${Date.now()}`, { cache: "no-store" });
         const j = await r.json();
-        const latest = Number(j?.round ?? 1) || 1;
+        const list: Championship[] = j?.championships ?? [];
+        setChampionships(list);
 
-        setRound(latest);
-        await load(latest);
+        const target = list.find((c) => c.active) ?? list[0] ?? null;
+        if (target) {
+          setSelectedChampId(target.id);
+          await initForChampionship(target);
+        }
       } catch {
-        setRound(1);
-        await load(1);
+        setErr("Erro ao carregar campeonatos.");
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -122,40 +162,65 @@ export default function ResultadosPage() {
           </div>
 
           <button
-  type="button"
-  onClick={() => (window.location.href = "/")}
-  className="rounded-2xl bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm ring-1 ring-slate-200 hover:bg-slate-50"
->
-  Home
-</button>
-
+            type="button"
+            onClick={() => (window.location.href = "/")}
+            className="rounded-2xl bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm ring-1 ring-slate-200 hover:bg-slate-50"
+          >
+            Home
+          </button>
         </div>
 
         <div className="mt-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-2">
-              <div className="text-sm font-semibold text-slate-800">Rodada</div>
-              <select
-                value={round}
-                onChange={(e) => {
-                  const rnd = Number(e.target.value);
-                  setRound(rnd);
-                  load(rnd);
-                }}
-                className="w-44 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-              >
-                {Array.from({ length: 38 }).map((_, i) => (
-                  <option key={i + 1} value={i + 1}>
-                    Rodada {i + 1}
-                  </option>
-                ))}
-              </select>
+            <div className="flex flex-wrap items-center gap-3">
+              {/* SELETOR DE CAMPEONATO */}
+              <div className="flex items-center gap-2">
+                <div className="text-sm font-semibold text-slate-800">Campeonato</div>
+                <select
+                  value={selectedChampId}
+                  onChange={async (e) => {
+                    const id = e.target.value;
+                    setSelectedChampId(id);
+                    const found = championships.find((c) => c.id === id);
+                    if (found) await initForChampionship(found);
+                  }}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                >
+                  {championships.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} ({c.year}) {c.active ? "" : "• Encerrado"}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* SELETOR DE RODADA */}
+              <div className="flex items-center gap-2">
+                <div className="text-sm font-semibold text-slate-800">Rodada</div>
+                <select
+                  value={round}
+                  onChange={(e) => {
+                    const rnd = Number(e.target.value);
+                    setRound(rnd);
+                    load(rnd);
+                  }}
+                  className="w-36 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                >
+                  {Array.from({ length: totalRounds }).map((_, i) => (
+                    <option key={i + 1} value={i + 1}>
+                      Rodada {i + 1}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             <div className="text-xs text-slate-500">
-              {data
-                ? `Rodada carregada: ${data.round} • ${revealed ? "revelada" : "ainda bloqueada"}`
-                : "—"}
+              {loading
+                ? "Carregando..."
+                : data
+                  ? `Rodada carregada: ${data.round} • ${revealed ? "revelada" : "ainda bloqueada"}`
+                  : "—"}
             </div>
           </div>
 
@@ -252,7 +317,6 @@ export default function ResultadosPage() {
               </thead>
 
               <tbody>
-                {/* GABARITO */}
                 <tr className="bg-amber-50">
                   <td className="sticky left-0 z-10 bg-amber-50 px-4 py-3 text-sm font-extrabold text-slate-900 ring-1 ring-slate-200">
                     GABARITO
@@ -277,18 +341,14 @@ export default function ResultadosPage() {
                   </td>
                 </tr>
 
-                {/* PLAYERS: 2 linhas por jogador */}
                 {(data?.players || []).map((pl, pi) => {
                   const rowPick = data?.grid?.[pi] || [];
-
                   const totalRoundCalc = rowPick.reduce((acc, c) => acc + (c.points ?? 0), 0) ?? 0;
                   const totalRoundShown: number | null = revealed ? totalRoundCalc : null;
-
                   const acum = overallMap.get(pl.id) ?? 0;
 
                   return (
                     <Fragment key={pl.id}>
-                      {/* linha Palpite */}
                       <tr className="bg-white">
                         <td className="sticky left-0 z-10 bg-white px-4 py-3 ring-1 ring-slate-200">
                           <div className="text-sm font-bold text-slate-900">{pl.name}</div>
@@ -329,7 +389,6 @@ export default function ResultadosPage() {
                         </td>
                       </tr>
 
-                      {/* linha Pontos */}
                       <tr className="bg-slate-50">
                         <td className="sticky left-0 z-10 bg-slate-50 px-4 py-3 ring-1 ring-slate-200">
                           <div className="text-xs font-semibold text-slate-500">Pontos</div>
@@ -380,7 +439,6 @@ export default function ResultadosPage() {
             const row = data?.grid?.[pi] || [];
             const totalRoundCalc = row.reduce((acc, c) => acc + (c.points ?? 0), 0);
             const totalRoundShown: number | null = revealed ? totalRoundCalc : null;
-
             const acum = overallMap.get(pl.id) ?? 0;
 
             return (
@@ -398,7 +456,7 @@ export default function ResultadosPage() {
                       >
                         {revealed ? fmtPts(totalRoundShown) : "—"}
                       </span>{" "}
-                      • Acum.:{" "}
+                      — Acum.:{" "}
                       <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-700 ring-1 ring-slate-200">
                         {acum}
                       </span>
@@ -447,10 +505,9 @@ export default function ResultadosPage() {
           })}
         </div>
 
-        {/* RANKINGS (FINAL) — só faz sentido quando revelado */}
+        {/* RANKINGS (FINAL) */}
         {data && revealed && (
           <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {/* Ranking da Rodada */}
             <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
               <div className="flex items-center justify-between">
                 <h2 className="text-base font-semibold text-slate-900">Ranking da Rodada</h2>
@@ -475,7 +532,6 @@ export default function ResultadosPage() {
               </div>
             </div>
 
-            {/* Ranking Acumulado */}
             <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
               <div className="flex items-center justify-between">
                 <h2 className="text-base font-semibold text-slate-900">Ranking Acumulado</h2>

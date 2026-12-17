@@ -7,16 +7,49 @@ export const revalidate = 0;
 
 type Choice = "TEAM1" | "DRAW" | "TEAM2";
 
-export async function GET() {
+export async function GET(req: Request) {
+  const url = new URL(req.url);
+  const requestedChampId = (url.searchParams.get("championshipId") ?? "").trim();
+
+  // Resolve o campeonato alvo (informado > 1º ativo > mais recente)
+  const [championship] = requestedChampId
+    ? await sql`
+        select id, name, year, active, total_rounds, games_per_round
+        from public.championships
+        where id = ${requestedChampId}
+        limit 1
+      `
+    : await sql`
+        select id, name, year, active, total_rounds, games_per_round
+        from public.championships
+        order by active desc, year desc, created_at desc
+        limit 1
+      `;
+
+  if (!championship) {
+    const res = NextResponse.json({
+      championship: null,
+      block: null,
+      players: [],
+      games: [],
+      isRevealed: false,
+      grid: [],
+    });
+    res.headers.set("Cache-Control", "no-store, max-age=0");
+    return res;
+  }
+
   const [block] = await sql`
     select id, round
     from public.blocks
+    where championship_id = ${championship.id}
     order by round desc
     limit 1
   `;
 
   if (!block) {
     const res = NextResponse.json({
+      championship,
       block: null,
       players: [],
       games: [],
@@ -87,6 +120,7 @@ export async function GET() {
   );
 
   const res = NextResponse.json({
+    championship,
     block: { id: block.id, round: block.round, kickoffMin },
     players,
     games,

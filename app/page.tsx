@@ -4,7 +4,17 @@ import { useEffect, useMemo, useState } from "react";
 
 type Cell = { status: "MISSING" | "SENT" | "REVEALED"; text: string | null };
 
+type Championship = {
+  id: string;
+  name: string;
+  year: number;
+  active: boolean;
+  total_rounds: number;
+  games_per_round: number;
+};
+
 type ApiResp = {
+  championship?: Championship | null;
   block: { id: string; round: number; kickoffMin: string | null } | null;
   players: { id: string; name: string }[];
   games: {
@@ -54,17 +64,24 @@ function Badge({ revealed }: { revealed: boolean }) {
 }
 
 export default function HomePage() {
+  const [activeChamps, setActiveChamps] = useState<Championship[]>([]);
+  const [selectedChampId, setSelectedChampId] = useState<string>("");
+
   const [data, setData] = useState<ApiResp | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  async function load() {
+  async function load(champId?: string) {
     setLoading(true);
     setErr(null);
     try {
-      const r = await fetch("/api/block/current", { cache: "no-store" });
+      const query = champId ? `?championshipId=${encodeURIComponent(champId)}` : "";
+      const r = await fetch(`/api/block/current${query}`, { cache: "no-store" });
       const j = (await r.json()) as ApiResp;
       setData(j);
+      if (!champId && j.championship?.id) {
+        setSelectedChampId(j.championship.id);
+      }
     } catch {
       setErr("Falha ao carregar /api/block/current");
     } finally {
@@ -73,58 +90,100 @@ export default function HomePage() {
   }
 
   useEffect(() => {
-    load();
-    const t = setInterval(load, 30_000);
-    return () => clearInterval(t);
+    (async () => {
+      try {
+        const r = await fetch("/api/championships", { cache: "no-store" });
+        const j = await r.json();
+        const all: Championship[] = j?.championships ?? [];
+        const actives = all.filter((c) => c.active);
+        setActiveChamps(actives);
+        const firstId = actives[0]?.id ?? all[0]?.id ?? "";
+        if (firstId) setSelectedChampId(firstId);
+        await load(firstId || undefined);
+      } catch {
+        await load();
+      }
+    })();
   }, []);
 
+  useEffect(() => {
+    if (!selectedChampId) return;
+    const t = setInterval(() => load(selectedChampId), 30_000);
+    return () => clearInterval(t);
+  }, [selectedChampId]);
+
   const title = useMemo(() => {
-    if (!data?.block) return "FutPol";
-    return `Futebol & Política — Rodada ${data.block.round}`;
-  }, [data?.block]);
+    const champLabel = data?.championship ? `${data.championship.name} (${data.championship.year})` : "FutPol";
+    if (!data?.block) return champLabel;
+    return `${champLabel} — Rodada ${data.block.round}`;
+  }, [data?.championship, data?.block]);
 
   const hasBlock = !!data?.block;
   const hasGames = (data?.games?.length || 0) > 0;
 
   return (
-   <main className="min-h-screen bg-slate-50 p-4 sm:p-6">
-  <a
-  href="#"
-  onClick={(e) => {
-    e.preventDefault();
-    const pass = prompt("");
-    if (pass === "10") window.location.href = "/admin/games";
-  }}
-  className="fixed right-3 top-3 z-50 select-none text-xl opacity-30 hover:opacity-80"
-  aria-label="."
-  title="."
->
-  🧩
-</a>
+    <main className="min-h-screen bg-slate-50 p-4 sm:p-6">
+      <a
+        href="#"
+        onClick={(e) => {
+          e.preventDefault();
+          const pass = prompt("");
+          if (pass === "10") window.location.href = "/admin/games";
+        }}
+        className="fixed right-3 top-3 z-50 select-none text-xl opacity-30 hover:opacity-80"
+        aria-label="."
+        title="."
+      >
+        🧩
+      </a>
 
-  {/* AÇÕES PRINCIPAIS (TOPO) */}
-<div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-  <a
-    href="/palpitar"
-    className="group rounded-2xl bg-emerald-600 p-6 text-center shadow-sm ring-1 ring-emerald-600 transition hover:bg-emerald-700"
-  >
-    <div className="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
-      Dê seus Palpites
-    </div>
-  </a>
+      {/* SELETOR DE CAMPEONATOS ATIVOS SIMULTÂNEOS (aparece se houver 2 ou mais) */}
+      {activeChamps.length > 1 && (
+        <div className="mx-auto mb-4 flex max-w-6xl flex-wrap gap-2">
+          {activeChamps.map((c) => {
+            const isSelected = c.id === selectedChampId;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => {
+                  setSelectedChampId(c.id);
+                  load(c.id);
+                }}
+                className={[
+                  "rounded-2xl px-4 py-2 text-sm font-bold transition shadow-sm ring-1",
+                  isSelected
+                    ? "bg-slate-900 text-white ring-slate-900"
+                    : "bg-white text-slate-700 ring-slate-200 hover:bg-slate-100",
+                ].join(" ")}
+              >
+                {c.name} ({c.year})
+              </button>
+            );
+          })}
+        </div>
+      )}
 
-  <a
-    href="/resultados"
-    className="group rounded-2xl bg-white p-6 text-center shadow-sm ring-1 ring-slate-200 transition hover:bg-blue-50 hover:ring-blue-200"
-  >
-    <div className="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl group-hover:text-blue-800">
-      Confira o Extrato da Rodada
-    </div>
-  </a>
-</div>
+      {/* AÇÕES PRINCIPAIS (TOPO) */}
+      <div className="mx-auto mb-4 grid max-w-6xl grid-cols-1 gap-3 sm:grid-cols-2">
+        <a
+          href="/palpitar"
+          className="group rounded-2xl bg-emerald-600 p-6 text-center shadow-sm ring-1 ring-emerald-600 transition hover:bg-emerald-700"
+        >
+          <div className="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+            Dê seus Palpites
+          </div>
+        </a>
 
-
-  
+        <a
+          href="/resultados"
+          className="group rounded-2xl bg-white p-6 text-center shadow-sm ring-1 ring-slate-200 transition hover:bg-blue-50 hover:ring-blue-200"
+        >
+          <div className="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl group-hover:text-blue-800">
+            Confira o Extrato da Rodada
+          </div>
+        </a>
+      </div>
 
       <div className="mx-auto max-w-6xl">
         <div className="flex items-start justify-between gap-4">
@@ -134,8 +193,6 @@ export default function HomePage() {
               Antes do kickoff do primeiro jogo, você só vê se o palpite foi enviado (🔴/🟢). No kickoff, revela.
             </p>
           </div>
-
-          
         </div>
 
         <div className="mt-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
@@ -146,13 +203,13 @@ export default function HomePage() {
             <>
               {!hasBlock ? (
                 <p className="text-sm text-slate-700">
-                  Nenhum bloco cadastrado ainda. Use a tela Admin para lançar a rodada e os 5 jogos.
+                  Nenhum bloco cadastrado ainda para este campeonato. Use a tela Admin para lançar a rodada e os jogos.
                 </p>
               ) : !hasGames ? (
                 <p className="text-sm text-slate-700">Bloco existe, mas não há jogos cadastrados nele.</p>
               ) : (
                 <>
-                  {/* ===== MOBILE: cards (default) ===== */}
+                  {/* ===== MOBILE: cards ===== */}
                   <div className="space-y-3 sm:hidden">
                     {data.games.map((g, rowIdx) => (
                       <div key={g.id} className="rounded-2xl border border-slate-200 bg-white p-4">
@@ -192,8 +249,7 @@ export default function HomePage() {
                             );
                           })}
                         </div>
-
-         </div>
+                      </div>
                     ))}
 
                     <div className="pt-1 text-xs text-slate-500">
@@ -208,7 +264,7 @@ export default function HomePage() {
                     </div>
                   </div>
 
-                  {/* ===== DESKTOP: tabela (sm+) ===== */}
+                  {/* ===== DESKTOP: tabela ===== */}
                   <div className="hidden sm:block">
                     <div className="-mx-4 sm:mx-0 overflow-x-auto">
                       <table className="min-w-[900px] w-full border-separate border-spacing-0">

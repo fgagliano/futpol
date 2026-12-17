@@ -2,35 +2,67 @@ import { NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 
 type GameInput = {
-  id?: string | null;      // <-- AGORA ACEITA ID
-  kickoff_at: string;      // ISO string
+  id?: string | null;
+  kickoff_at: string;
   team1: string;
   team2: string;
 };
 
 export async function POST(req: Request) {
-  const body = (await req.json()) as { round: number; games: GameInput[] };
+  const body = (await req.json()) as {
+    championshipId?: string;
+    round: number;
+    games: GameInput[];
+  };
 
+  const requestedChampId = (body?.championshipId ?? "").trim();
   const round = body?.round;
   const games = body?.games;
 
-  if (!round || !Number.isInteger(round) || round < 1 || round > 38) {
-    return NextResponse.json({ error: "round inválida (1..38)" }, { status: 400 });
+  const [championship] = requestedChampId
+    ? await sql`
+        select id, total_rounds, games_per_round
+        from public.championships
+        where id = ${requestedChampId}
+        limit 1
+      `
+    : await sql`
+        select id, total_rounds, games_per_round
+        from public.championships
+        order by active desc, year desc, created_at desc
+        limit 1
+      `;
+
+  if (!championship) {
+    return NextResponse.json({ error: "Campeonato não encontrado" }, { status: 404 });
   }
 
-  if (!Array.isArray(games) || games.length !== 5) {
-    return NextResponse.json({ error: "Informe exatamente 5 jogos" }, { status: 400 });
+  const maxRounds = Number(championship.total_rounds);
+  const expectedGames = Number(championship.games_per_round);
+
+  if (!round || !Number.isInteger(round) || round < 1 || round > maxRounds) {
+    return NextResponse.json(
+      { error: `round inválida (1..${maxRounds})` },
+      { status: 400 }
+    );
   }
 
-  // garante o bloco
+  if (!Array.isArray(games) || games.length !== expectedGames) {
+    return NextResponse.json(
+      { error: `Informe exatamente ${expectedGames} jogos` },
+      { status: 400 }
+    );
+  }
+
+  // garante o bloco dentro deste campeonato
   const [block] = await sql`
-    insert into public.blocks (round)
-    values (${round})
-    on conflict (round) do update set round = excluded.round
+    insert into public.blocks (championship_id, round)
+    values (${championship.id}, ${round})
+    on conflict (championship_id, round) do update set round = excluded.round
     returning id, round
   `;
 
-  // Se a rodada já existe (tem jogos), EXIGIMOS que venham 5 ids:
+  // Se a rodada já existe (tem jogos), exige que venham todos os IDs
   const [cnt] = await sql`
     select count(*)::int as n
     from public.games
@@ -40,15 +72,14 @@ export async function POST(req: Request) {
 
   if (existingCount > 0) {
     const ids = games.map((g) => (g.id ?? "").trim()).filter(Boolean);
-    if (ids.length !== 5) {
+    if (ids.length !== existingCount) {
       return NextResponse.json(
-        { error: "Rodada já existe. Para editar, envie os 5 IDs (não posso duplicar)." },
+        { error: `Rodada já existe. Para editar, envie os ${existingCount} IDs.` },
         { status: 400 }
       );
     }
   }
 
-  // UPSERT POR ID (se veio id -> UPDATE; se não veio -> INSERT)
   for (const g of games) {
     const id = (g.id ?? "").trim();
     const kickoff = (g.kickoff_at ?? "").trim();
@@ -60,7 +91,6 @@ export async function POST(req: Request) {
     }
 
     if (id) {
-      // UPDATE: NÃO troca id, NÃO apaga picks
       const updated = await sql`
         update public.games
            set kickoff_at = ${kickoff},
@@ -71,7 +101,6 @@ export async function POST(req: Request) {
          returning id
       `;
 
-      // Se por algum motivo esse id não pertence ao bloco, recusa (evita bagunça)
       if (!updated || updated.length === 0) {
         return NextResponse.json(
           { error: "ID inválido para esta rodada (block). Não salvei para evitar duplicação." },
@@ -79,7 +108,6 @@ export async function POST(req: Request) {
         );
       }
     } else {
-      // INSERT: só acontece quando a rodada ainda não existia
       await sql`
         insert into public.games (block_id, kickoff_at, team1, team2)
         values (${block.id}, ${kickoff}, ${team1}, ${team2})

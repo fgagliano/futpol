@@ -12,14 +12,9 @@ function resultFromScore(score1: number, score2: number): Choice {
 
 function pointsForPick(real: Choice, pick: Choice): number {
   if (pick === real) return 3;
-
-  // empate nunca dá negativo
   if (real === "DRAW") return 0;
-
-  // oposto dá -1 (TEAM1 <-> TEAM2)
   const isOpposite =
     (real === "TEAM1" && pick === "TEAM2") || (real === "TEAM2" && pick === "TEAM1");
-
   return isOpposite ? -1 : 0;
 }
 
@@ -29,15 +24,35 @@ export const revalidate = 0;
 export async function GET(req: Request) {
   const url = new URL(req.url);
   const round = Number(url.searchParams.get("round") || "");
+  const requestedChampId = (url.searchParams.get("championshipId") ?? "").trim();
 
-  if (!round || round < 1 || round > 38) {
+  const [championship] = requestedChampId
+    ? await sql`
+        select id, total_rounds, double_points_from
+        from public.championships
+        where id = ${requestedChampId}
+        limit 1
+      `
+    : await sql`
+        select id, total_rounds, double_points_from
+        from public.championships
+        order by active desc, year desc, created_at desc
+        limit 1
+      `;
+
+  if (!championship) {
+    return NextResponse.json({ error: "campeonato não encontrado" }, { status: 404 });
+  }
+
+  if (!round || round < 1 || round > championship.total_rounds) {
     return NextResponse.json({ error: "round inválido" }, { status: 400 });
   }
 
   const [block] = await sql`
     select id, round
     from public.blocks
-    where round = ${round}
+    where championship_id = ${championship.id}
+      and round = ${round}
     limit 1
   `;
 
@@ -59,7 +74,6 @@ export async function GET(req: Request) {
     order by kickoff_at asc, team1 asc, team2 asc
   `) as any[];
 
-  // picks do bloco
   const picks = games.length
     ? ((await sql`
         select game_id, player_id, encrypted_choice
@@ -71,7 +85,6 @@ export async function GET(req: Request) {
   const pickMap = new Map<string, string>();
   for (const p of picks) pickMap.set(`${p.game_id}|${p.player_id}`, p.encrypted_choice);
 
-  // monta resultado por jogo (se placar preenchido)
   const gameResults = new Map<string, Choice | null>();
   for (const g of games) {
     if (g.score1 === null || g.score2 === null) {
@@ -81,20 +94,23 @@ export async function GET(req: Request) {
     }
   }
 
-  // pontos por player + detalhes por jogo
   const totals = players.map((pl) => ({
     playerId: pl.id,
     name: pl.name,
     total: 0,
     perGame: games.map((g) => ({
       gameId: g.id,
-      points: null as number | null, // null quando não tem placar OU não palpitou
-      pickText: null as string | null, // só pra debug/admin (opcional)
+      points: null as number | null,
+      pickText: null as string | null,
     })),
   }));
 
   const byPlayer = new Map<string, (typeof totals)[number]>();
   for (const t of totals) byPlayer.set(t.playerId, t);
+
+  const doubleFrom = championship.double_points_from
+    ? Number(championship.double_points_from)
+    : null;
 
   games.forEach((g, gi) => {
     const real = gameResults.get(g.id) ?? null;
@@ -104,7 +120,6 @@ export async function GET(req: Request) {
       const enc = pickMap.get(`${g.id}|${pl.id}`);
 
       if (!enc) {
-        // não palpitou
         t.perGame[gi].points = null;
         continue;
       }
@@ -117,34 +132,30 @@ export async function GET(req: Request) {
       }
 
       if (!real || !pick) {
-        // sem placar ainda OU erro decrypt
         t.perGame[gi].points = null;
         continue;
       }
 
       let pts = pointsForPick(real, pick);
-      
-      // Regra: Pontos em dobro nas rodadas 34 a 38
-      if (block.round >= 34 && block.round <= 38) {
+
+      if (doubleFrom !== null && block.round >= doubleFrom) {
         pts = pts * 2;
       }
 
       t.perGame[gi].points = pts;
       t.total += pts;
 
-      // opcional: texto do palpite (admin)
       t.perGame[gi].pickText =
         pick === "TEAM1" ? g.team1 : pick === "TEAM2" ? g.team2 : "Empate";
     }
   });
 
-  // ordena ranking
   totals.sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
 
   return NextResponse.json({
     round: block.round,
     players: totals.map((t) => ({ name: t.name, total: t.total })),
-    details: totals, // inclui perGame com points (e pickText opcional)
+    details: totals,
     games: games.map((g) => ({
       id: g.id,
       kickoff_at: g.kickoff_at,

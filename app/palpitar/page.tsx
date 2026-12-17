@@ -4,7 +4,15 @@ import { useEffect, useState } from "react";
 
 type Choice = "TEAM1" | "DRAW" | "TEAM2";
 
+type Championship = {
+  id: string;
+  name: string;
+  year: number;
+  active: boolean;
+};
+
 type ApiResp = {
+  championship?: Championship | null;
   block: { id: string; round: number; kickoffMin: string | null } | null;
   players: { id: string; name: string }[];
   games: { id: string; kickoff_at: string; team1: string; team2: string }[];
@@ -37,8 +45,10 @@ function Badge({ revealed }: { revealed: boolean }) {
 }
 
 export default function PalpitarPage() {
-  const [data, setData] = useState<ApiResp | null>(null);
+  const [activeChamps, setActiveChamps] = useState<Championship[]>([]);
+  const [selectedChampId, setSelectedChampId] = useState<string>("");
 
+  const [data, setData] = useState<ApiResp | null>(null);
   const [me, setMe] = useState<{ id: string; name: string } | null>(null);
   const [saved, setSaved] = useState<Record<string, Choice>>({});
 
@@ -47,9 +57,14 @@ export default function PalpitarPage() {
 
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
-  async function load() {
-    const r = await fetch("/api/block/current", { cache: "no-store" });
-    setData(await r.json());
+  async function load(champId?: string) {
+    const query = champId ? `?championshipId=${encodeURIComponent(champId)}` : "";
+    const r = await fetch(`/api/block/current${query}`, { cache: "no-store" });
+    const j = await r.json();
+    setData(j);
+    if (!champId && j?.championship?.id) {
+      setSelectedChampId(j.championship.id);
+    }
   }
 
   async function loadMe() {
@@ -71,7 +86,18 @@ export default function PalpitarPage() {
   useEffect(() => {
     (async () => {
       await loadMe();
-      await load();
+      try {
+        const r = await fetch("/api/championships", { cache: "no-store" });
+        const j = await r.json();
+        const all: Championship[] = j?.championships ?? [];
+        const actives = all.filter((c) => c.active);
+        setActiveChamps(actives);
+        const firstId = actives[0]?.id ?? all[0]?.id ?? "";
+        if (firstId) setSelectedChampId(firstId);
+        await load(firstId || undefined);
+      } catch {
+        await load();
+      }
       await loadSaved();
     })();
   }, []);
@@ -113,7 +139,7 @@ export default function PalpitarPage() {
       setMsg("✅ Palpite salvo.");
       setMsgKind("ok");
 
-      await load();
+      await load(selectedChampId || undefined);
     } finally {
       setBusyKey(null);
     }
@@ -137,15 +163,52 @@ export default function PalpitarPage() {
             </p>
           </div>
 
-          {me && (
-            <button
-              onClick={logout}
+          <div className="flex items-center gap-2">
+            <a
+              href="/"
               className="rounded-2xl bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm ring-1 ring-slate-200 hover:bg-slate-50"
             >
-              Sair
-            </button>
-          )}
+              Home
+            </a>
+
+            {me && (
+              <button
+                onClick={logout}
+                className="rounded-2xl bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm ring-1 ring-slate-200 hover:bg-slate-50"
+              >
+                Sair
+              </button>
+            )}
+          </div>
         </div>
+
+        {/* SELETOR DE CAMPEONATOS ATIVOS SIMULTÂNEOS */}
+        {activeChamps.length > 1 && (
+          <div className="mt-4 flex flex-wrap gap-2">
+            {activeChamps.map((c) => {
+              const isSelected = c.id === selectedChampId;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedChampId(c.id);
+                    setMsg(null);
+                    load(c.id);
+                  }}
+                  className={[
+                    "rounded-2xl px-4 py-2 text-sm font-bold transition shadow-sm ring-1",
+                    isSelected
+                      ? "bg-slate-900 text-white ring-slate-900"
+                      : "bg-white text-slate-700 ring-slate-200 hover:bg-slate-100",
+                  ].join(" ")}
+                >
+                  {c.name} ({c.year})
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         <div className="mt-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
           <div className="flex items-center justify-between gap-3">
@@ -159,13 +222,21 @@ export default function PalpitarPage() {
             {data?.block && <Badge revealed={!!data.isRevealed} />}
           </div>
 
-          {data?.block && (
+          {data?.championship && (
             <div className="mt-3 text-xs text-slate-500">
-              Rodada{" "}
+              Campeonato:{" "}
               <span className="font-semibold text-slate-700">
-                {data.block.round}
-              </span>{" "}
-              • {data.isRevealed ? "Revelado" : "Aberto para palpites"}
+                {data.championship.name} ({data.championship.year})
+              </span>
+              {data?.block && (
+                <>
+                  {" "}• Rodada{" "}
+                  <span className="font-semibold text-slate-700">
+                    {data.block.round}
+                  </span>{" "}
+                  — {data.isRevealed ? "Revelado" : "Aberto para palpites"}
+                </>
+              )}
             </div>
           )}
 
@@ -221,7 +292,7 @@ export default function PalpitarPage() {
                       current === "TEAM1"
                         ? "bg-emerald-600 text-white border-emerald-600"
                         : "bg-white text-slate-900 border-slate-300 hover:bg-slate-50",
-                      (busyKey !== null || !!data?.isRevealed)
+                      busyKey !== null || !!data?.isRevealed
                         ? "opacity-70 cursor-not-allowed"
                         : "",
                     ].join(" ")}
@@ -237,7 +308,7 @@ export default function PalpitarPage() {
                       current === "DRAW"
                         ? "bg-emerald-600 text-white border-emerald-600"
                         : "bg-white text-slate-900 border-slate-300 hover:bg-slate-50",
-                      (busyKey !== null || !!data?.isRevealed)
+                      busyKey !== null || !!data?.isRevealed
                         ? "opacity-70 cursor-not-allowed"
                         : "",
                     ].join(" ")}
@@ -253,7 +324,7 @@ export default function PalpitarPage() {
                       current === "TEAM2"
                         ? "bg-emerald-600 text-white border-emerald-600"
                         : "bg-white text-slate-900 border-slate-300 hover:bg-slate-50",
-                      (busyKey !== null || !!data?.isRevealed)
+                      busyKey !== null || !!data?.isRevealed
                         ? "opacity-70 cursor-not-allowed"
                         : "",
                     ].join(" ")}

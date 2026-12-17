@@ -2,7 +2,18 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
+type Championship = {
+  id: string;
+  name: string;
+  year: number;
+  active: boolean;
+  total_rounds: number;
+  games_per_round: number;
+  double_points_from: number | null;
+};
+
 type ApiByRoundResp = {
+  championship?: Championship;
   block: { id: string; round: number; kickoffMin: string | null } | null;
   players: { id: string; name: string }[];
   games: {
@@ -19,15 +30,15 @@ type ApiByRoundResp = {
 
 type GameForm = {
   id?: string;
-  kickoff_at: string; // datetime-local
+  kickoff_at: string;
   team1: string;
   team2: string;
-  score1: string; // permite vazio
-  score2: string; // permite vazio
+  score1: string;
+  score2: string;
 };
 
-function emptyGames(): GameForm[] {
-  return Array.from({ length: 5 }).map(() => ({
+function emptyGames(count: number): GameForm[] {
+  return Array.from({ length: Math.max(1, count) }).map(() => ({
     kickoff_at: "",
     team1: "",
     team2: "",
@@ -39,32 +50,16 @@ function emptyGames(): GameForm[] {
 function isoToDatetimeLocal(iso: string) {
   const d = new Date(iso);
   const pad = (n: number) => String(n).padStart(2, "0");
-  const yyyy = d.getFullYear();
-  const mm = pad(d.getMonth() + 1);
-  const dd = pad(d.getDate());
-  const hh = pad(d.getHours());
-  const mi = pad(d.getMinutes());
-  return `${yyyy}-${mm}-${dd}T${hh}:${mi}`;
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 function toIsoWithLocalTz(datetimeLocal: string) {
   const d = new Date(datetimeLocal);
   const pad = (n: number) => String(n).padStart(2, "0");
-
-  const yyyy = d.getFullYear();
-  const mm = pad(d.getMonth() + 1);
-  const dd = pad(d.getDate());
-  const hh = pad(d.getHours());
-  const mi = pad(d.getMinutes());
-  const ss = "00";
-
   const offsetMin = -d.getTimezoneOffset();
   const sign = offsetMin >= 0 ? "+" : "-";
   const abs = Math.abs(offsetMin);
-  const offH = pad(Math.floor(abs / 60));
-  const offM = pad(abs % 60);
-
-  return `${yyyy}-${mm}-${dd}T${hh}:${mi}:${ss}${sign}${offH}:${offM}`;
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:00${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`;
 }
 
 function Pill({ kind, children }: { kind: "ok" | "warn" | "info"; children: ReactNode }) {
@@ -72,8 +67,8 @@ function Pill({ kind, children }: { kind: "ok" | "warn" | "info"; children: Reac
     kind === "ok"
       ? "bg-emerald-50 text-emerald-700 ring-emerald-100"
       : kind === "warn"
-      ? "bg-amber-50 text-amber-800 ring-amber-100"
-      : "bg-blue-50 text-blue-700 ring-blue-100";
+        ? "bg-amber-50 text-amber-800 ring-amber-100"
+        : "bg-blue-50 text-blue-700 ring-blue-100";
 
   return (
     <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ${cls}`}>
@@ -91,8 +86,22 @@ function Notice({ kind, text }: { kind: "ok" | "err"; text: string }) {
 }
 
 export default function AdminGamesPage() {
+  const [championships, setChampionships] = useState<Championship[]>([]);
+  const [selectedChampId, setSelectedChampId] = useState<string>("");
+
+  // Formulário de criação/edição de campeonato
+  const [showChampForm, setShowChampForm] = useState(false);
+  const [editingChampId, setEditingChampId] = useState<string | null>(null);
+  const [champName, setChampName] = useState("");
+  const [champYear, setChampYear] = useState(String(new Date().getFullYear() + 1));
+  const [champTotalRounds, setChampTotalRounds] = useState("38");
+  const [champGamesPerRound, setChampGamesPerRound] = useState("5");
+  const [champDoubleFrom, setChampDoubleFrom] = useState("");
+  const [champActive, setChampActive] = useState(true);
+  const [busyChamp, setBusyChamp] = useState(false);
+
   const [round, setRound] = useState<number>(1);
-  const [games, setGames] = useState<GameForm[]>(() => emptyGames());
+  const [games, setGames] = useState<GameForm[]>(() => emptyGames(5));
 
   const [loadingRound, setLoadingRound] = useState(false);
   const [busySaveGames, setBusySaveGames] = useState(false);
@@ -101,14 +110,23 @@ export default function AdminGamesPage() {
   const [msg, setMsg] = useState<string | null>(null);
   const [msgKind, setMsgKind] = useState<"ok" | "err" | null>(null);
 
-  const hasIds = useMemo(() => games.every((g) => !!g.id), [games]);
+  const currentChamp = useMemo(
+    () => championships.find((c) => c.id === selectedChampId) ?? null,
+    [championships, selectedChampId]
+  );
+
+  const totalRounds = currentChamp?.total_rounds ?? 38;
+  const gamesPerRound = currentChamp?.games_per_round ?? 5;
+
+  const hasIds = useMemo(() => games.length > 0 && games.every((g) => !!g.id), [games]);
 
   const canSaveGames = useMemo(() => {
-    if (!round || round < 1 || round > 38) return false;
+    if (!selectedChampId || !round || round < 1 || round > totalRounds) return false;
+    if (games.length !== gamesPerRound) return false;
     return games.every(
       (g) => g.kickoff_at.trim() && g.team1.trim().length >= 2 && g.team2.trim().length >= 2
     );
-  }, [round, games]);
+  }, [selectedChampId, round, totalRounds, games, gamesPerRound]);
 
   const isEmptyRound = useMemo(() => games.every((g) => !g.id), [games]);
 
@@ -116,29 +134,51 @@ export default function AdminGamesPage() {
     setGames((prev) => prev.map((g, idx) => (idx === i ? { ...g, ...patch } : g)));
   }
 
-  async function loadRound(rnd: number) {
+  async function fetchChampionships(preferredId?: string) {
+    const r = await fetch(`/api/championships?ts=${Date.now()}`, { cache: "no-store" });
+    const j = await r.json();
+    const list: Championship[] = j?.championships ?? [];
+    setChampionships(list);
+
+    const target =
+      list.find((c) => c.id === preferredId) ??
+      list.find((c) => c.active) ??
+      list[0] ??
+      null;
+
+    if (target) {
+      setSelectedChampId(target.id);
+      return target;
+    }
+    return null;
+  }
+
+  async function loadRound(rnd: number, champ: Championship | null = currentChamp) {
+    if (!champ) return;
     setLoadingRound(true);
     setMsg(null);
     setMsgKind(null);
 
     try {
       const r = await fetch(
-        `/api/block/by-round?round=${encodeURIComponent(String(rnd))}&ts=${Date.now()}`,
+        `/api/block/by-round?championshipId=${encodeURIComponent(champ.id)}&round=${encodeURIComponent(String(rnd))}&ts=${Date.now()}`,
         { cache: "no-store" }
       );
       const j = (await r.json()) as ApiByRoundResp;
 
+      const count = champ.games_per_round || 5;
+
       if (!j.block) {
         setRound(rnd);
-        setGames(emptyGames());
-        setMsg(`Rodada ${rnd} ainda não cadastrada. Preencha os 5 jogos e salve a estrutura.`);
+        setGames(emptyGames(count));
+        setMsg(`Rodada ${rnd} ainda não cadastrada. Preencha os ${count} jogos e salve a estrutura.`);
         setMsgKind("ok");
         return;
       }
 
       setRound(j.block.round);
 
-      const base = (j.games || []).slice(0, 5);
+      const base = (j.games || []).slice(0, count);
       const mapped: GameForm[] = base.map((g) => ({
         id: g.id,
         kickoff_at: isoToDatetimeLocal(g.kickoff_at),
@@ -148,7 +188,7 @@ export default function AdminGamesPage() {
         score2: g.score2 === null || g.score2 === undefined ? "" : String(g.score2),
       }));
 
-      while (mapped.length < 5) mapped.push(...emptyGames().slice(0, 5 - mapped.length));
+      while (mapped.length < count) mapped.push(...emptyGames(count - mapped.length));
 
       setGames(mapped);
       setMsg(`Rodada ${j.block.round} carregada.`);
@@ -161,82 +201,145 @@ export default function AdminGamesPage() {
     }
   }
 
-  useEffect(() => {
-  (async () => {
+  async function initForChampionship(champ: Championship) {
     try {
-      const r = await fetch(`/api/admin/last-round?ts=${Date.now()}`, {
-        cache: "no-store",
-      });
+      const r = await fetch(
+        `/api/admin/last-round?championshipId=${encodeURIComponent(champ.id)}&ts=${Date.now()}`,
+        { cache: "no-store" }
+      );
       const j = await r.json();
       const last = Number(j?.lastRound);
-
-      // proteção: se vier lixo, cai em 1
-      const target = Number.isFinite(last) && last >= 1 && last <= 38 ? last : 1;
-
-      await loadRound(target);
+      const target = Number.isFinite(last) && last >= 1 && last <= champ.total_rounds ? last : 1;
+      await loadRound(target, champ);
     } catch {
-      await loadRound(1);
+      await loadRound(1, champ);
     }
-  })();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-}, []);
-
-
-async function saveGamesStructure() {
-  setBusySaveGames(true);
-  setMsg(null);
-  setMsgKind(null);
-
-  try {
-    const payload = {
-      round,
-      games: games.map((g) => ({
-        id: g.id ?? null,
-        kickoff_at: toIsoWithLocalTz(g.kickoff_at),
-        team1: g.team1.trim(),
-        team2: g.team2.trim(),
-      })),
-    };
-
-    const r = await fetch("/api/admin/block", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-
-    // 👇 NÃO use mais r.json() direto (pode vir HTML de erro)
-   const ct = r.headers.get("content-type") || "sem content-type";
-const raw = await r.text();
-
-let j: any = null;
-try {
-  j = raw ? JSON.parse(raw) : null;
-} catch {}
-
-if (!r.ok) {
-  const snippet =
-    (j?.error || j?.message) ??
-    (raw ? raw.slice(0, 300) : "(sem body)");
-
-  setMsg(`Erro: HTTP ${r.status} ${r.statusText} • ${ct} • ${snippet}`);
-  setMsgKind("err");
-  return;
-}
-
-
-    setMsg(`✅ Estrutura salva (rodada ${round}).`);
-    setMsgKind("ok");
-    await loadRound(round);
-  } catch (e: any) {
-    setMsg(`Erro ao salvar (rede/servidor): ${e?.message ?? String(e)}`);
-    setMsgKind("err");
-  } finally {
-    setBusySaveGames(false);
   }
-}
 
+  useEffect(() => {
+    (async () => {
+      const champ = await fetchChampionships();
+      if (champ) await initForChampionship(champ);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function openNewChampForm() {
+    setEditingChampId(null);
+    setChampName("");
+    setChampYear(String(new Date().getFullYear() + 1));
+    setChampTotalRounds("38");
+    setChampGamesPerRound("5");
+    setChampDoubleFrom("");
+    setChampActive(true);
+    setShowChampForm(true);
+  }
+
+  function openEditChampForm() {
+    if (!currentChamp) return;
+    setEditingChampId(currentChamp.id);
+    setChampName(currentChamp.name);
+    setChampYear(String(currentChamp.year));
+    setChampTotalRounds(String(currentChamp.total_rounds));
+    setChampGamesPerRound(String(currentChamp.games_per_round));
+    setChampDoubleFrom(
+      currentChamp.double_points_from ? String(currentChamp.double_points_from) : ""
+    );
+    setChampActive(currentChamp.active);
+    setShowChampForm(true);
+  }
+
+  async function saveChampionship() {
+    setBusyChamp(true);
+    setMsg(null);
+    setMsgKind(null);
+
+    try {
+      const r = await fetch("/api/championships", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: editingChampId,
+          name: champName,
+          year: Number(champYear),
+          total_rounds: Number(champTotalRounds),
+          games_per_round: Number(champGamesPerRound),
+          double_points_from: champDoubleFrom.trim() === "" ? null : Number(champDoubleFrom),
+          active: champActive,
+        }),
+      });
+      const j = await r.json();
+      if (!r.ok) {
+        setMsg(j?.error || "Erro ao salvar campeonato");
+        setMsgKind("err");
+        return;
+      }
+
+      setShowChampForm(false);
+      const savedId = j.championship?.id;
+      const updatedChamp = await fetchChampionships(savedId);
+      if (updatedChamp) await initForChampionship(updatedChamp);
+      setMsg(`✅ Campeonato "${j.championship.name} (${j.championship.year})" salvo.`);
+      setMsgKind("ok");
+    } catch {
+      setMsg("Erro de rede ao salvar campeonato.");
+      setMsgKind("err");
+    } finally {
+      setBusyChamp(false);
+    }
+  }
+
+  async function saveGamesStructure() {
+    if (!selectedChampId) return;
+    setBusySaveGames(true);
+    setMsg(null);
+    setMsgKind(null);
+
+    try {
+      const payload = {
+        championshipId: selectedChampId,
+        round,
+        games: games.map((g) => ({
+          id: g.id ?? null,
+          kickoff_at: toIsoWithLocalTz(g.kickoff_at),
+          team1: g.team1.trim(),
+          team2: g.team2.trim(),
+        })),
+      };
+
+      const r = await fetch("/api/admin/block", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+
+      const ct = r.headers.get("content-type") || "sem content-type";
+      const raw = await r.text();
+      let j: any = null;
+      try {
+        j = raw ? JSON.parse(raw) : null;
+      } catch { }
+
+      if (!r.ok) {
+        const snippet = (j?.error || j?.message) ?? (raw ? raw.slice(0, 300) : "(sem body)");
+        setMsg(`Erro: HTTP ${r.status} ${r.statusText} • ${ct} • ${snippet}`);
+        setMsgKind("err");
+        return;
+      }
+
+      setMsg(`✅ Estrutura salva (rodada ${round}).`);
+      setMsgKind("ok");
+      await loadRound(round);
+    } catch (e: any) {
+      setMsg(`Erro ao salvar (rede/servidor): ${e?.message ?? String(e)}`);
+      setMsgKind("err");
+    } finally {
+      setBusySaveGames(false);
+    }
+  }
 
   async function saveScoresOnly() {
+    if (!selectedChampId) return;
     setBusySaveScores(true);
     setMsg(null);
     setMsgKind(null);
@@ -249,6 +352,7 @@ if (!r.ok) {
       }
 
       const payload = {
+        championshipId: selectedChampId,
         round,
         scores: games.map((g) => {
           const s1 = g.score1.trim();
@@ -296,20 +400,156 @@ if (!r.ok) {
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">Admin</h1>
             <p className="mt-1 text-sm text-slate-600">
-              Lançamento dos 5 jogos e, depois, dos placares. Troque a rodada e o conteúdo carrega.
+              Gerencie os campeonatos, cadastre os jogos da rodada e atualize os placares.
             </p>
           </div>
 
           <a
-  href="/"
-  className="rounded-2xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700"
->
-  Home
-</a>
-
+            href="/"
+            className="rounded-2xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700"
+          >
+            Home
+          </a>
         </div>
 
-        {/* TOP CARD */}
+        {/* CARD DE CAMPEONATO */}
+        <div className="mt-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div className="flex-1">
+              <label className="block text-sm font-semibold text-slate-800">Campeonato</label>
+              <select
+                value={selectedChampId}
+                onChange={async (e) => {
+                  const id = e.target.value;
+                  setSelectedChampId(id);
+                  const found = championships.find((c) => c.id === id) ?? null;
+                  if (found) await initForChampionship(found);
+                }}
+                className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              >
+                {championships.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.year}) — {c.active ? "Ativo" : "Encerrado"} [{c.total_rounds} rod. / {c.games_per_round} jogos]
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {currentChamp && (
+                <button
+                  type="button"
+                  onClick={openEditChampForm}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Editar
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={openNewChampForm}
+                className="rounded-xl bg-slate-900 px-3 py-2 text-sm font-semibold text-white hover:bg-slate-800"
+              >
+                + Novo Campeonato
+              </button>
+            </div>
+          </div>
+
+          {showChampForm && (
+            <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <div className="text-sm font-bold text-slate-900">
+                {editingChampId ? "Editar Campeonato" : "Novo Campeonato"}
+              </div>
+
+              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-semibold uppercase text-slate-600">Nome</label>
+                  <input
+                    value={champName}
+                    onChange={(e) => setChampName(e.target.value)}
+                    placeholder="Ex.: Brasileirão Série A"
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold uppercase text-slate-600">Ano</label>
+                  <input
+                    type="number"
+                    value={champYear}
+                    onChange={(e) => setChampYear(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold uppercase text-slate-600">Total de Rodadas</label>
+                  <input
+                    type="number"
+                    value={champTotalRounds}
+                    onChange={(e) => setChampTotalRounds(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold uppercase text-slate-600">Jogos por Rodada</label>
+                  <input
+                    type="number"
+                    value={champGamesPerRound}
+                    onChange={(e) => setChampGamesPerRound(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold uppercase text-slate-600">
+                    Pontos em dobro a partir da rodada (opcional)
+                  </label>
+                  <input
+                    type="number"
+                    value={champDoubleFrom}
+                    onChange={(e) => setChampDoubleFrom(e.target.value)}
+                    placeholder="Ex.: 34 (deixe vazio se não houver)"
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                  />
+                </div>
+
+                <div className="flex items-center pt-5">
+                  <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={champActive}
+                      onChange={(e) => setChampActive(e.target.checked)}
+                      className="h-4 w-4 rounded border-slate-300 text-emerald-600"
+                    />
+                    Campeonato ativo (em andamento)
+                  </label>
+                </div>
+              </div>
+
+              <div className="mt-4 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowChampForm(false)}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={busyChamp || !champName.trim()}
+                  onClick={saveChampionship}
+                  className="rounded-xl bg-emerald-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                >
+                  {busyChamp ? "Salvando…" : "Salvar Campeonato"}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* TOP CARD RODADA */}
         <div className="mt-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -320,7 +560,7 @@ if (!r.ok) {
                   onChange={(e) => loadRound(Number(e.target.value))}
                   className="w-44 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 >
-                  {Array.from({ length: 38 }).map((_, i) => {
+                  {Array.from({ length: totalRounds }).map((_, i) => {
                     const rnd = i + 1;
                     return (
                       <option key={rnd} value={rnd}>
@@ -353,8 +593,7 @@ if (!r.ok) {
           {msg && msgKind && <Notice kind={msgKind} text={msg} />}
 
           <div className="mt-3 text-xs text-slate-500">
-            <span className="font-semibold">Salvar jogos</span> cria/atualiza kickoff e times. O botão “Salvar” ao lado do placar
-            salva <code>score1/score2</code>.
+            <span className="font-semibold">Salvar jogos</span> cria/atualiza kickoff e times ({gamesPerRound} jogos). O botão “Salvar” ao lado do placar salva <code>score1/score2</code>.
           </div>
         </div>
 
@@ -376,15 +615,8 @@ if (!r.ok) {
                     )}
                   </div>
                 </div>
-
-                <div className="flex items-center gap-2">
-                  <Pill kind="ok">verde</Pill>
-                  <Pill kind="info">azul</Pill>
-                  <Pill kind="warn">amarelo</Pill>
-                </div>
               </div>
 
-              {/* TIMES */}
               <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">
@@ -423,7 +655,6 @@ if (!r.ok) {
                 </div>
               </div>
 
-              {/* SCORE + BOTÃO SALVAR (por jogo) */}
               <div className="mt-4">
                 <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">
                   Placar (opcional)
@@ -465,18 +696,9 @@ if (!r.ok) {
                     {busySaveScores ? "…" : "Salvar"}
                   </button>
                 </div>
-
-                <div className="mt-2 text-xs text-slate-500">
-                  Deixe vazio para <span className="font-semibold">null</span>. (O botão salva os 5 placares de uma vez.)
-                </div>
               </div>
             </div>
           ))}
-        </div>
-
-        {/* FOOTER HELP */}
-        <div className="mt-6 text-xs text-slate-500">
-          Dica: para cadastrar a rodada 2, selecione <span className="font-semibold">Rodada 2</span>. Se não existir, a tela abre vazia.
         </div>
       </div>
     </main>

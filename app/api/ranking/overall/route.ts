@@ -21,7 +21,24 @@ function pointsForPick(real: Choice, pick: Choice): number {
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-export async function GET() {
+export async function GET(req: Request) {
+  const url = new URL(req.url);
+  const requestedChampId = (url.searchParams.get("championshipId") ?? "").trim();
+
+  const [championship] = requestedChampId
+    ? await sql`
+        select id, double_points_from
+        from public.championships
+        where id = ${requestedChampId}
+        limit 1
+      `
+    : await sql`
+        select id, double_points_from
+        from public.championships
+        order by active desc, year desc, created_at desc
+        limit 1
+      `;
+
   const players = (await sql`
     select id, name
     from public.players
@@ -29,19 +46,26 @@ export async function GET() {
     order by name asc
   `) as any[];
 
-  // jogos com placar preenchido + o número da rodada
+  if (!championship) {
+    return NextResponse.json({
+      ranking: players.map((p) => ({ playerId: p.id, name: p.name, total: 0 })),
+    });
+  }
+
   const games = (await sql`
     select g.id, g.team1, g.team2, g.score1, g.score2, b.round
     from public.games g
     join public.blocks b on g.block_id = b.id
-    where g.score1 is not null and g.score2 is not null
+    where b.championship_id = ${championship.id}
+      and g.score1 is not null
+      and g.score2 is not null
   `) as any[];
 
-  const gameDataMap = new Map<string, { real: Choice, round: number }>();
+  const gameDataMap = new Map<string, { real: Choice; round: number }>();
   for (const g of games) {
     gameDataMap.set(g.id, {
       real: resultFromScore(Number(g.score1), Number(g.score2)),
-      round: Number(g.round)
+      round: Number(g.round),
     });
   }
 
@@ -57,10 +81,14 @@ export async function GET() {
   const byId = new Map<string, (typeof totals)[number]>();
   for (const t of totals) byId.set(t.playerId, t);
 
+  const doubleFrom = championship.double_points_from
+    ? Number(championship.double_points_from)
+    : null;
+
   for (const p of picks) {
     const gameData = gameDataMap.get(p.game_id);
     if (!gameData) continue;
-    
+
     const { real, round } = gameData;
 
     let pick: Choice;
@@ -71,9 +99,8 @@ export async function GET() {
     }
 
     let pts = pointsForPick(real, pick);
-    
-    // Regra: Pontos a dobrar nas rodadas 34 a 38
-    if (round >= 34 && round <= 38) {
+
+    if (doubleFrom !== null && round >= doubleFrom) {
       pts = pts * 2;
     }
 

@@ -10,20 +10,44 @@ export const revalidate = 0;
 export async function GET(req: Request) {
   const url = new URL(req.url);
   const round = Number(url.searchParams.get("round") || "");
+  const requestedChampId = (url.searchParams.get("championshipId") ?? "").trim();
 
-  if (!round || round < 1 || round > 38) {
-    return NextResponse.json({ error: "round inválido" }, { status: 400 });
+  const [championship] = requestedChampId
+    ? await sql`
+        select id, name, year, active, total_rounds, games_per_round
+        from public.championships
+        where id = ${requestedChampId}
+        limit 1
+      `
+    : await sql`
+        select id, name, year, active, total_rounds, games_per_round
+        from public.championships
+        order by active desc, year desc, created_at desc
+        limit 1
+      `;
+
+  if (!championship) {
+    return NextResponse.json({ error: "Nenhum campeonato encontrado" }, { status: 404 });
+  }
+
+  if (!round || round < 1 || round > championship.total_rounds) {
+    return NextResponse.json(
+      { error: `round inválido (1..${championship.total_rounds})` },
+      { status: 400 }
+    );
   }
 
   const [block] = await sql`
     select id, round
     from public.blocks
-    where round = ${round}
+    where championship_id = ${championship.id}
+      and round = ${round}
     limit 1
   `;
 
   if (!block) {
     return NextResponse.json({
+      championship,
       block: null,
       players: [],
       games: [],
@@ -56,7 +80,6 @@ export async function GET(req: Request) {
   const now = new Date();
   const isRevealed = kickoffMin ? now >= new Date(kickoffMin) : false;
 
-  // grid (igual ao current): antes de revelar só status, depois revela texto
   const picks = games.length
     ? await sql`
         select game_id, player_id, encrypted_choice
@@ -92,6 +115,7 @@ export async function GET(req: Request) {
   );
 
   return NextResponse.json({
+    championship,
     block: { id: block.id, round: block.round, kickoffMin },
     players,
     games,

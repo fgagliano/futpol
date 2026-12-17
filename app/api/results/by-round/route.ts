@@ -17,7 +17,12 @@ function to1X2(c: Choice): OneXTwo {
   return "X";
 }
 
-function pointsForPick(real: Choice, pick: Choice, round: number): number {
+function pointsForPick(
+  real: Choice,
+  pick: Choice,
+  round: number,
+  doubleFrom: number | null
+): number {
   let points = 0;
 
   if (pick === real) {
@@ -29,7 +34,7 @@ function pointsForPick(real: Choice, pick: Choice, round: number): number {
     points = -1;
   }
 
-  return round >= 34 ? points * 2 : points;
+  return doubleFrom !== null && round >= doubleFrom ? points * 2 : points;
 }
 
 export const dynamic = "force-dynamic";
@@ -39,21 +44,45 @@ export async function GET(req: Request) {
   try {
     const url = new URL(req.url);
     const round = Number(url.searchParams.get("round") || "");
+    const requestedChampId = (url.searchParams.get("championshipId") ?? "").trim();
 
-    if (!round || round < 1 || round > 38) {
+    const [championship] = requestedChampId
+      ? await sql`
+          select id, name, year, total_rounds, double_points_from
+          from public.championships
+          where id = ${requestedChampId}
+          limit 1
+        `
+      : await sql`
+          select id, name, year, total_rounds, double_points_from
+          from public.championships
+          order by active desc, year desc, created_at desc
+          limit 1
+        `;
+
+    if (!championship) {
+      return NextResponse.json({ error: "campeonato não encontrado" }, { status: 404 });
+    }
+
+    if (!round || round < 1 || round > championship.total_rounds) {
       return NextResponse.json({ error: "round inválido" }, { status: 400 });
     }
 
     const [block] = await sql`
       select id, round
       from public.blocks
-      where round = ${round}
+      where championship_id = ${championship.id}
+        and round = ${round}
       limit 1
     `;
 
     if (!block) {
       return NextResponse.json({ error: "rodada não encontrada" }, { status: 404 });
     }
+
+    const doubleFrom = championship.double_points_from
+      ? Number(championship.double_points_from)
+      : null;
 
     const players = (await sql`
       select id, name
@@ -69,15 +98,12 @@ export async function GET(req: Request) {
       order by kickoff_at asc, team1 asc, team2 asc
     `) as any[];
 
-    // === REVEAL POR RODADA (NÃO PELO BLOCO ATUAL) ===
-    // regra: revela quando já passou o kickoff do 1º jogo da própria rodada
     let isRevealed = false;
     if (games.length > 0) {
       const kickoffMinMs = Math.min(...games.map((g) => new Date(g.kickoff_at).getTime()));
       isRevealed = Date.now() >= kickoffMinMs;
     }
 
-    // picks da rodada
     const picksRound = games.length
       ? ((await sql`
           select game_id, player_id, encrypted_choice
@@ -89,7 +115,6 @@ export async function GET(req: Request) {
     const pickMap = new Map<string, string>();
     for (const p of picksRound) pickMap.set(`${p.game_id}|${p.player_id}`, p.encrypted_choice);
 
-    // resultado real e gabarito por jogo (se placar existe)
     const realByGame = new Map<string, Choice | null>();
     const gabaritoByGame = new Map<string, OneXTwo | null>();
 
@@ -104,7 +129,6 @@ export async function GET(req: Request) {
       }
     }
 
-    // grid: [playerIndex][gameIndex] => pick + points
     const grid = players.map((pl) =>
       games.map((g) => {
         const enc = pickMap.get(`${g.id}|${pl.id}`);
@@ -123,27 +147,26 @@ export async function GET(req: Request) {
         const real = realByGame.get(g.id);
 
         if (!real) {
-          // sem placar ainda: mostra palpite, mas pontos ficam null
           return { pick: pick1x2, points: null };
         }
 
-        return { pick: pick1x2, points: pointsForPick(real, pickChoice, round) };
+        return { pick: pick1x2, points: pointsForPick(real, pickChoice, round, doubleFrom) };
       })
     );
 
-    // total da rodada por player (somando só jogos com points != null)
     const totalsRound = players.map((pl, pi) => {
       const total = grid[pi].reduce((acc, cell) => acc + (cell.points ?? 0), 0);
       return { playerId: pl.id, name: pl.name, totalRound: total };
     });
 
-    // acumulado geral (todos os jogos com placar, todas as rodadas)
     const gamesScoredAll = (await sql`
-  select g.id, g.score1, g.score2, b.round
-  from public.games g
-  join public.blocks b on b.id = g.block_id
-  where g.score1 is not null and g.score2 is not null
-`) as any[];
+      select g.id, g.score1, g.score2, b.round
+      from public.games g
+      join public.blocks b on b.id = g.block_id
+      where b.championship_id = ${championship.id}
+        and g.score1 is not null
+        and g.score2 is not null
+    `) as any[];
 
     const realAll = new Map<string, { real: Choice; round: number }>();
     for (const g of gamesScoredAll) {
@@ -181,12 +204,12 @@ export async function GET(req: Request) {
         row.totalOverall += pointsForPick(
           gameInfo.real,
           pickChoice,
-          gameInfo.round
+          gameInfo.round,
+          doubleFrom
         );
       }
     }
 
-    // ordenações para exibição (ranking)
     const totalsRoundSorted = [...totalsRound].sort(
       (a, b) => b.totalRound - a.totalRound || a.name.localeCompare(b.name)
     );
@@ -196,8 +219,9 @@ export async function GET(req: Request) {
     );
 
     return NextResponse.json({
+      championship,
       round: block.round,
-      isRevealed, // <<< AQUI está o pulo do gato: por rodada consultada
+      isRevealed,
       players: players.map((p) => ({ id: p.id, name: p.name })),
       games: games.map((g) => ({
         id: g.id,
@@ -208,12 +232,11 @@ export async function GET(req: Request) {
         score2: g.score2,
         gabarito: gabaritoByGame.get(g.id) ?? null,
       })),
-      grid, // [player][game] => { pick: "1"|"X"|"2"|null, points: -1|0|3|null }
+      grid,
       totalsRound: totalsRoundSorted,
       overall: overallSorted,
     });
   } catch (e: any) {
-    // isso evita o "Erro interno" mudo; pelo menos devolve JSON
     return NextResponse.json(
       { error: "Erro interno", detail: String(e?.message || e) },
       { status: 500 }
