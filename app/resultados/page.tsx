@@ -173,10 +173,10 @@ export default function ResultadosPage() {
 
         <div className="mt-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center min-w-0">
               {/* SELETOR DE CAMPEONATO */}
-              <div className="flex items-center gap-2">
-                <div className="text-sm font-semibold text-slate-800">Campeonato</div>
+              <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-2 min-w-0">
+                <div className="text-sm font-semibold text-slate-800 shrink-0">Campeonato</div>
                 <select
                   value={selectedChampId}
                   onChange={async (e) => {
@@ -185,7 +185,7 @@ export default function ResultadosPage() {
                     const found = championships.find((c) => c.id === id);
                     if (found) await initForChampionship(found);
                   }}
-                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  className="w-full min-w-0 max-w-full truncate rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 >
                   {championships.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -196,8 +196,8 @@ export default function ResultadosPage() {
               </div>
 
               {/* SELETOR DE RODADA */}
-              <div className="flex items-center gap-2">
-                <div className="text-sm font-semibold text-slate-800">Rodada</div>
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="text-sm font-semibold text-slate-800 shrink-0">Rodada</div>
                 <select
                   value={round}
                   onChange={(e) => {
