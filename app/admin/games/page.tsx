@@ -110,6 +110,43 @@ export default function AdminGamesPage() {
   const [msg, setMsg] = useState<string | null>(null);
   const [msgKind, setMsgKind] = useState<"ok" | "err" | null>(null);
 
+  const [players, setPlayers] = useState<{ id: string; name: string }[]>([]);
+  const [resetPlayerId, setResetPlayerId] = useState<string>("");
+  const [busyResetPass, setBusyResetPass] = useState(false);
+
+  async function resetPlayerPassword() {
+    if (!resetPlayerId) return;
+    const target = players.find((p) => p.id === resetPlayerId);
+    if (!target) return;
+
+    setBusyResetPass(true);
+    setMsg(null);
+    setMsgKind(null);
+
+    try {
+      const r = await fetch("/api/admin/reset-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ playerId: resetPlayerId }),
+      });
+      const j = await r.json();
+      if (!r.ok) {
+        setMsg(j?.error || "Erro ao resetar senha.");
+        setMsgKind("err");
+        return;
+      }
+
+      setMsg(`✅ Senha de "${target.name}" resetada. No próximo login, poderá cadastrar uma nova.`);
+      setMsgKind("ok");
+      setResetPlayerId("");
+    } catch {
+      setMsg("Falha de rede ao resetar senha.");
+      setMsgKind("err");
+    } finally {
+      setBusyResetPass(false);
+    }
+  }
+
   const currentChamp = useMemo(
     () => championships.find((c) => c.id === selectedChampId) ?? null,
     [championships, selectedChampId]
@@ -172,6 +209,9 @@ export default function AdminGamesPage() {
         { cache: "no-store" }
       );
       const j = (await r.json()) as ApiByRoundResp;
+      if (Array.isArray(j.players)) {
+        setPlayers(j.players);
+      }
 
       const defaultCount = champ.games_per_round || 5;
 
@@ -727,6 +767,43 @@ export default function AdminGamesPage() {
             </div>
           ))}
         </div>
+
+        {/* RESETAR SENHA DE JOGADOR */}
+        {players.length > 0 && (
+          <div className="mt-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+              <div className="flex-1">
+                <label className="block text-sm font-semibold text-slate-800">
+                  Resetar senha de jogador
+                </label>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Limpa a senha atual para que o jogador defina uma nova no próximo acesso.
+                </p>
+                <select
+                  value={resetPlayerId}
+                  onChange={(e) => setResetPlayerId(e.target.value)}
+                  className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                >
+                  <option value="">Selecione o jogador...</option>
+                  {players.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <button
+                type="button"
+                disabled={!resetPlayerId || busyResetPass}
+                onClick={resetPlayerPassword}
+                className="rounded-xl bg-amber-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-amber-700 disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed"
+              >
+                {busyResetPass ? "Resetando…" : "Resetar Senha"}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </main>
   );
