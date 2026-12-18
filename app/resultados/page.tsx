@@ -210,15 +210,29 @@ export default function ResultadosPage() {
     lines.push(`⚽ *${champTitle} — Rodada ${data.round}*`);
     lines.push("");
 
-    // Jogos + Gabarito
-    for (const g of data.games || []) {
+    // Jogos + Gabarito + Palpite e Pontos por jogador
+    (data.games || []).forEach((g, gi) => {
       const placar =
         g.score1 !== null && g.score2 !== null ? `${g.score1}x${g.score2}` : "—";
       const gab = g.gabarito ? ` [${g.gabarito}]` : "";
-      lines.push(`• ${g.team1} ${placar} ${g.team2}${gab}`);
-    }
+      lines.push(`*${gi + 1}. ${g.team1} ${placar} ${g.team2}*${gab}`);
 
-    lines.push("");
+      const perPlayer = (data.players || []).map((pl, pi) => {
+        const cell = data.grid?.[pi]?.[gi];
+        const pickStr = cell?.pick ?? "—";
+        const ptsStr =
+          cell?.points === null || cell?.points === undefined
+            ? "—"
+            : cell.points > 0
+              ? `+${cell.points}`
+              : String(cell.points);
+        return `${pl.name}: ${pickStr} (${ptsStr})`;
+      });
+
+      lines.push(perPlayer.join(" | "));
+      lines.push("");
+    });
+
     lines.push(`📊 *Classificação (Ant. | Rod. | Acum.)*`);
 
     for (const r of standingsRows) {
