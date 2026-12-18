@@ -159,34 +159,40 @@ export async function GET(req: Request) {
       return { playerId: pl.id, name: pl.name, totalRound: total };
     });
 
-    const gamesScoredAll = (await sql`
+    // Busca jogos com placar até a rodada consultada (<= round)
+    const gamesScoredUpToRound = (await sql`
       select g.id, g.score1, g.score2, b.round
       from public.games g
       join public.blocks b on b.id = g.block_id
       where b.championship_id = ${championship.id}
+        and b.round <= ${round}
         and g.score1 is not null
         and g.score2 is not null
     `) as any[];
 
     const realAll = new Map<string, { real: Choice; round: number }>();
-    for (const g of gamesScoredAll) {
+    for (const g of gamesScoredUpToRound) {
       realAll.set(g.id, {
         real: resultFromScore(Number(g.score1), Number(g.score2)),
         round: Number(g.round),
       });
     }
 
-    const picksAll = gamesScoredAll.length
+    const picksAll = gamesScoredUpToRound.length
       ? ((await sql`
           select game_id, player_id, encrypted_choice
           from public.picks
-          where game_id = any(${gamesScoredAll.map((g) => g.id)})
+          where game_id = any(${gamesScoredUpToRound.map((g) => g.id)})
         `) as any[])
       : [];
 
     const overall = players.map((pl) => ({ playerId: pl.id, name: pl.name, totalOverall: 0 }));
+    const previousOverall = players.map((pl) => ({ playerId: pl.id, name: pl.name, totalPrev: 0 }));
+
     const overallMap = new Map<string, (typeof overall)[number]>();
+    const prevMap = new Map<string, (typeof previousOverall)[number]>();
     for (const t of overall) overallMap.set(t.playerId, t);
+    for (const t of previousOverall) prevMap.set(t.playerId, t);
 
     for (const p of picksAll) {
       const gameInfo = realAll.get(p.game_id);
@@ -199,14 +205,24 @@ export async function GET(req: Request) {
         continue;
       }
 
+      const pts = pointsForPick(
+        gameInfo.real,
+        pickChoice,
+        gameInfo.round,
+        doubleFrom
+      );
+
       const row = overallMap.get(p.player_id);
       if (row) {
-        row.totalOverall += pointsForPick(
-          gameInfo.real,
-          pickChoice,
-          gameInfo.round,
-          doubleFrom
-        );
+        row.totalOverall += pts;
+      }
+
+      // Se o jogo for de uma rodada anterior (< round), entra no acumulado anterior
+      if (gameInfo.round < round) {
+        const prevRow = prevMap.get(p.player_id);
+        if (prevRow) {
+          prevRow.totalPrev += pts;
+        }
       }
     }
 
@@ -216,6 +232,10 @@ export async function GET(req: Request) {
 
     const overallSorted = [...overall].sort(
       (a, b) => b.totalOverall - a.totalOverall || a.name.localeCompare(b.name)
+    );
+
+    const previousOverallSorted = [...previousOverall].sort(
+      (a, b) => b.totalPrev - a.totalPrev || a.name.localeCompare(b.name)
     );
 
     return NextResponse.json({
@@ -235,6 +255,7 @@ export async function GET(req: Request) {
       grid,
       totalsRound: totalsRoundSorted,
       overall: overallSorted,
+      previousOverall: previousOverallSorted,
     });
   } catch (e: any) {
     return NextResponse.json(

@@ -32,6 +32,7 @@ type Resp = {
   grid: { pick: OneXTwo | null; points: number | null }[][];
   totalsRound: { playerId: string; name: string; totalRound: number }[];
   overall: { playerId: string; name: string; totalOverall: number }[];
+  previousOverall?: { playerId: string; name: string; totalPrev: number }[];
 };
 
 function fmtKickoff(iso: string) {
@@ -75,6 +76,7 @@ export default function ResultadosPage() {
   const [data, setData] = useState<Resp | null>(null);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
 
   const currentChamp = useMemo(
     () => championships.find((c) => c.id === selectedChampId) ?? null,
@@ -148,6 +150,82 @@ export default function ResultadosPage() {
     for (const o of data?.overall || []) m.set(o.playerId, o.totalOverall);
     return m;
   }, [data]);
+
+  // Tabela unificada: Anterior + Rodada + Acumulado + Variação de posição
+  const standingsRows = useMemo(() => {
+    if (!data) return [];
+
+    const roundMap = new Map<string, number>();
+    for (const r of data.totalsRound || []) roundMap.set(r.playerId, r.totalRound);
+
+    const prevPtsMap = new Map<string, number>();
+    const prevRankMap = new Map<string, number>();
+    (data.previousOverall || []).forEach((p, idx) => {
+      prevPtsMap.set(p.playerId, p.totalPrev);
+      prevRankMap.set(p.playerId, idx + 1);
+    });
+
+    return (data.overall || []).map((curr, idx) => {
+      const currentPos = idx + 1;
+      const prevPos = data.round > 1 ? (prevRankMap.get(curr.playerId) ?? currentPos) : currentPos;
+      const delta = prevPos - currentPos; // positivo = subiu, negativo = caiu
+      const prevPts = data.round > 1 ? (prevPtsMap.get(curr.playerId) ?? 0) : 0;
+      const roundPts = roundMap.get(curr.playerId) ?? 0;
+
+      return {
+        playerId: curr.playerId,
+        name: curr.name,
+        pos: currentPos,
+        delta,
+        prevPts,
+        roundPts,
+        totalPts: curr.totalOverall,
+      };
+    });
+  }, [data]);
+
+  async function copyWhatsAppSummary() {
+    if (!data) return;
+    const champTitle = data.championship
+      ? formatChampLabel(data.championship.name, data.championship.year)
+      : "FutPol";
+
+    const lines: string[] = [];
+    lines.push(`⚽ *${champTitle} — Rodada ${data.round}*`);
+    lines.push("");
+
+    // Jogos + Gabarito
+    for (const g of data.games || []) {
+      const placar =
+        g.score1 !== null && g.score2 !== null ? `${g.score1}x${g.score2}` : "—";
+      const gab = g.gabarito ? ` [${g.gabarito}]` : "";
+      lines.push(`• ${g.team1} ${placar} ${g.team2}${gab}`);
+    }
+
+    lines.push("");
+    lines.push(`📊 *Classificação (Ant. | Rod. | Acum.)*`);
+
+    for (const r of standingsRows) {
+      const arrow =
+        data.round === 1 || r.delta === 0
+          ? "➖"
+          : r.delta > 0
+            ? `🔼+${r.delta}`
+            : `🔽${r.delta}`;
+      const rodFmt = r.roundPts > 0 ? `+${r.roundPts}` : String(r.roundPts);
+      lines.push(
+        `*${r.pos}º* ${arrow} *${r.name}*: ${r.prevPts} | ${rodFmt} | *${r.totalPts} pts*`
+      );
+    }
+
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      alert("Não foi possível copiar automaticamente.");
+    }
+  }
 
   const revealed = !!data?.isRevealed;
 
@@ -506,55 +584,97 @@ export default function ResultadosPage() {
           })}
         </div>
 
-        {/* RANKINGS (FINAL) */}
+        {/* CLASSIFICAÇÃO UNIFICADA: ANTERIOR + RODADA + ACUMULADO */}
         {data && revealed && (
-          <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
-              <div className="flex items-center justify-between">
-                <h2 className="text-base font-semibold text-slate-900">Ranking da Rodada</h2>
-                <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-100">
-                  Rodada {data.round}
-                </span>
+          <div className="mt-6 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">
+                  Classificação & Evolução
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Posição atual, saldo até a rodada anterior, pontos na rodada {data.round} e acumulado.
+                </p>
               </div>
 
-              <div className="mt-3 space-y-2">
-                {data.totalsRound.map((r, idx) => (
-                  <div key={r.playerId} className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2">
-                    <div className="flex items-center gap-2">
-                      <span className="w-6 text-center text-sm font-extrabold text-slate-700">{idx + 1}º</span>
-                      <span className="text-sm font-bold text-slate-900">{r.name}</span>
-                    </div>
-
-                    <span className={["rounded-full px-2.5 py-1 text-xs font-bold ring-1", pillPts(r.totalRound)].join(" ")}>
-                      {fmtPts(r.totalRound)}
-                    </span>
-                  </div>
-                ))}
-              </div>
+              <button
+                type="button"
+                onClick={copyWhatsAppSummary}
+                className="rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 transition"
+              >
+                {copied ? "✅ Copiado!" : "Copiar p/ WhatsApp"}
+              </button>
             </div>
 
-            <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
-              <div className="flex items-center justify-between">
-                <h2 className="text-base font-semibold text-slate-900">Ranking Acumulado</h2>
-                <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700 ring-1 ring-slate-200">
-                  Geral
-                </span>
-              </div>
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full border-separate border-spacing-0 text-sm">
+                <thead>
+                  <tr className="bg-slate-50 text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                    <th className="rounded-tl-xl px-3 py-2.5 text-left ring-1 ring-slate-200">
+                      Pos.
+                    </th>
+                    <th className="px-3 py-2.5 text-left ring-1 ring-slate-200">
+                      Jogador
+                    </th>
+                    <th className="px-3 py-2.5 text-center ring-1 ring-slate-200">
+                      Ant.
+                    </th>
+                    <th className="px-3 py-2.5 text-center ring-1 ring-slate-200">
+                      Rod. {data.round}
+                    </th>
+                    <th className="rounded-tr-xl px-3 py-2.5 text-center ring-1 ring-slate-200">
+                      Acum.
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {standingsRows.map((r, idx) => (
+                    <tr
+                      key={r.playerId}
+                      className={idx % 2 === 0 ? "bg-white" : "bg-slate-50/60"}
+                    >
+                      <td className="px-3 py-2.5 font-extrabold text-slate-800 ring-1 ring-slate-200 whitespace-nowrap">
+                        <span>{r.pos}º</span>
+                        {data.round > 1 && r.delta !== 0 && (
+                          <span
+                            className={[
+                              "ml-1.5 text-[11px] font-bold",
+                              r.delta > 0 ? "text-emerald-600" : "text-rose-600",
+                            ].join(" ")}
+                          >
+                            {r.delta > 0 ? `▲${r.delta}` : `▼${Math.abs(r.delta)}`}
+                          </span>
+                        )}
+                      </td>
 
-              <div className="mt-3 space-y-2">
-                {data.overall.map((r, idx) => (
-                  <div key={r.playerId} className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2">
-                    <div className="flex items-center gap-2">
-                      <span className="w-6 text-center text-sm font-extrabold text-slate-700">{idx + 1}º</span>
-                      <span className="text-sm font-bold text-slate-900">{r.name}</span>
-                    </div>
+                      <td className="px-3 py-2.5 font-bold text-slate-900 ring-1 ring-slate-200">
+                        {r.name}
+                      </td>
 
-                    <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700 ring-1 ring-slate-200">
-                      {r.totalOverall}
-                    </span>
-                  </div>
-                ))}
-              </div>
+                      <td className="px-3 py-2.5 text-center font-semibold text-slate-600 ring-1 ring-slate-200">
+                        {r.prevPts}
+                      </td>
+
+                      <td className="px-3 py-2.5 text-center ring-1 ring-slate-200">
+                        <span
+                          className={[
+                            "rounded-full px-2.5 py-0.5 text-xs font-bold ring-1",
+                            pillPts(r.roundPts),
+                          ].join(" ")}
+                        >
+                          {fmtPts(r.roundPts)}
+                        </span>
+                      </td>
+
+                      <td className="px-3 py-2.5 text-center ring-1 ring-slate-200">
+                        <span className="rounded-full bg-slate-900 px-2.5 py-0.5 text-xs font-extrabold text-white">
+                          {r.totalPts}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
         )}
