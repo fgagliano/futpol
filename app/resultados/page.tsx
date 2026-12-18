@@ -152,6 +152,7 @@ export default function ResultadosPage() {
   }, [data]);
 
   // Tabela unificada: Anterior + Rodada + Acumulado + Variação de posição
+  // Tabela unificada: Anterior + Rodada + Acumulado + Variação de posição (com empate olímpico)
   const standingsRows = useMemo(() => {
     if (!data) return [];
 
@@ -160,15 +161,30 @@ export default function ResultadosPage() {
 
     const prevPtsMap = new Map<string, number>();
     const prevRankMap = new Map<string, number>();
-    (data.previousOverall || []).forEach((p, idx) => {
+    const prevList = data.previousOverall || [];
+
+    prevList.forEach((p, idx) => {
       prevPtsMap.set(p.playerId, p.totalPrev);
-      prevRankMap.set(p.playerId, idx + 1);
+      const prevPos =
+        idx > 0 && prevList[idx - 1].totalPrev === p.totalPrev
+          ? prevRankMap.get(prevList[idx - 1].playerId)!
+          : idx + 1;
+      prevRankMap.set(p.playerId, prevPos);
     });
 
-    return (data.overall || []).map((curr, idx) => {
-      const currentPos = idx + 1;
-      const prevPos = data.round > 1 ? (prevRankMap.get(curr.playerId) ?? currentPos) : currentPos;
-      const delta = prevPos - currentPos; // positivo = subiu, negativo = caiu
+    const currList = data.overall || [];
+    const currPositions: number[] = [];
+
+    return currList.map((curr, idx) => {
+      const currentPos =
+        idx > 0 && currList[idx - 1].totalOverall === curr.totalOverall
+          ? currPositions[idx - 1]
+          : idx + 1;
+      currPositions.push(currentPos);
+
+      const prevPos =
+        data.round > 1 ? (prevRankMap.get(curr.playerId) ?? currentPos) : currentPos;
+      const delta = prevPos - currentPos;
       const prevPts = data.round > 1 ? (prevPtsMap.get(curr.playerId) ?? 0) : 0;
       const roundPts = roundMap.get(curr.playerId) ?? 0;
 
