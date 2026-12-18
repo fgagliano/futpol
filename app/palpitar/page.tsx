@@ -1,5 +1,6 @@
 "use client";
 
+import { formatChampLabel } from "@/lib/season";
 import { useEffect, useState } from "react";
 
 type Choice = "TEAM1" | "DRAW" | "TEAM2";
@@ -21,6 +22,8 @@ type ApiResp = {
 };
 
 type MeResp = { ok: boolean; player?: { id: string; name: string } };
+
+const STORAGE_KEY = "futpol_selected_champ_id";
 
 function fmt(iso: string) {
   const d = new Date(iso);
@@ -64,6 +67,7 @@ export default function PalpitarPage() {
     setData(j);
     if (!champId && j?.championship?.id) {
       setSelectedChampId(j.championship.id);
+      localStorage.setItem(STORAGE_KEY, j.championship.id);
     }
   }
 
@@ -92,8 +96,15 @@ export default function PalpitarPage() {
         const all: Championship[] = j?.championships ?? [];
         const actives = all.filter((c) => c.active);
         setActiveChamps(actives);
-        const firstId = actives[0]?.id ?? all[0]?.id ?? "";
-        if (firstId) setSelectedChampId(firstId);
+
+        const savedId = localStorage.getItem(STORAGE_KEY) || "";
+        const validSaved = actives.find((c) => c.id === savedId);
+        const firstId = validSaved?.id ?? actives[0]?.id ?? all[0]?.id ?? "";
+
+        if (firstId) {
+          setSelectedChampId(firstId);
+          localStorage.setItem(STORAGE_KEY, firstId);
+        }
         await load(firstId || undefined);
       } catch {
         await load();
@@ -193,6 +204,7 @@ export default function PalpitarPage() {
                   type="button"
                   onClick={() => {
                     setSelectedChampId(c.id);
+                    localStorage.setItem(STORAGE_KEY, c.id);
                     setMsg(null);
                     load(c.id);
                   }}
@@ -203,7 +215,7 @@ export default function PalpitarPage() {
                       : "bg-white text-slate-700 ring-slate-200 hover:bg-slate-100",
                   ].join(" ")}
                 >
-                  {c.name} ({c.year})
+                  {formatChampLabel(c.name, c.year)}
                 </button>
               );
             })}
@@ -226,7 +238,7 @@ export default function PalpitarPage() {
             <div className="mt-3 text-xs text-slate-500">
               Campeonato:{" "}
               <span className="font-semibold text-slate-700">
-                {data.championship.name} ({data.championship.year})
+                {formatChampLabel(data.championship.name, data.championship.year)}
               </span>
               {data?.block && (
                 <>

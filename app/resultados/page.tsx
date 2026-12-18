@@ -1,5 +1,6 @@
 "use client";
 
+import { formatChampLabel } from "@/lib/season";
 import { Fragment, useEffect, useMemo, useState } from "react";
 
 type OneXTwo = "1" | "X" | "2";
@@ -188,7 +189,7 @@ export default function ResultadosPage() {
                 >
                   {championships.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.name} ({c.year}) {c.active ? "" : "• Encerrado"}
+                      {formatChampLabel(c.name, c.year)} {c.active ? "" : "• Encerrado"}
                     </option>
                   ))}
                 </select>

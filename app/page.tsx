@@ -1,5 +1,6 @@
 "use client";
 
+import { formatChampLabel } from "@/lib/season";
 import { useEffect, useMemo, useState } from "react";
 
 type Cell = { status: "MISSING" | "SENT" | "REVEALED"; text: string | null };
@@ -28,6 +29,8 @@ type ApiResp = {
   isRevealed: boolean;
   grid: Cell[][];
 };
+
+const STORAGE_KEY = "futpol_selected_champ_id";
 
 function fmtKickoff(iso: string) {
   const d = new Date(iso);
@@ -81,6 +84,7 @@ export default function HomePage() {
       setData(j);
       if (!champId && j.championship?.id) {
         setSelectedChampId(j.championship.id);
+        localStorage.setItem(STORAGE_KEY, j.championship.id);
       }
     } catch {
       setErr("Falha ao carregar /api/block/current");
@@ -97,8 +101,15 @@ export default function HomePage() {
         const all: Championship[] = j?.championships ?? [];
         const actives = all.filter((c) => c.active);
         setActiveChamps(actives);
-        const firstId = actives[0]?.id ?? all[0]?.id ?? "";
-        if (firstId) setSelectedChampId(firstId);
+
+        const savedId = localStorage.getItem(STORAGE_KEY) || "";
+        const validSaved = actives.find((c) => c.id === savedId);
+        const firstId = validSaved?.id ?? actives[0]?.id ?? all[0]?.id ?? "";
+
+        if (firstId) {
+          setSelectedChampId(firstId);
+          localStorage.setItem(STORAGE_KEY, firstId);
+        }
         await load(firstId || undefined);
       } catch {
         await load();
@@ -113,7 +124,7 @@ export default function HomePage() {
   }, [selectedChampId]);
 
   const title = useMemo(() => {
-    const champLabel = data?.championship ? `${data.championship.name} (${data.championship.year})` : "FutPol";
+    const champLabel = data?.championship ? formatChampLabel(data.championship.name, data.championship.year) : "FutPol";
     if (!data?.block) return champLabel;
     return `${champLabel} — Rodada ${data.block.round}`;
   }, [data?.championship, data?.block]);
@@ -137,7 +148,7 @@ export default function HomePage() {
         🧩
       </a>
 
-      {/* SELETOR DE CAMPEONATOS ATIVOS SIMULTÂNEOS (aparece se houver 2 ou mais) */}
+      {/* SELETOR DE CAMPEONATOS ATIVOS SIMULTÂNEOS */}
       {activeChamps.length > 1 && (
         <div className="mx-auto mb-4 flex max-w-6xl flex-wrap gap-2">
           {activeChamps.map((c) => {
@@ -148,6 +159,7 @@ export default function HomePage() {
                 type="button"
                 onClick={() => {
                   setSelectedChampId(c.id);
+                  localStorage.setItem(STORAGE_KEY, c.id);
                   load(c.id);
                 }}
                 className={[
@@ -157,7 +169,7 @@ export default function HomePage() {
                     : "bg-white text-slate-700 ring-slate-200 hover:bg-slate-100",
                 ].join(" ")}
               >
-                {c.name} ({c.year})
+                {formatChampLabel(c.name, c.year)}
               </button>
             );
           })}

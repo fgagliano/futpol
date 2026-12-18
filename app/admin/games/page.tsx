@@ -1,5 +1,6 @@
 "use client";
 
+import { formatChampLabel } from "@/lib/season";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 type Championship = {
@@ -284,7 +285,7 @@ export default function AdminGamesPage() {
       const savedId = j.championship?.id;
       const updatedChamp = await fetchChampionships(savedId);
       if (updatedChamp) await initForChampionship(updatedChamp);
-      setMsg(`✅ Campeonato "${j.championship.name} (${j.championship.year})" salvo.`);
+      setMsg(`✅ Campeonato "${formatChampLabel(j.championship.name, j.championship.year)}" salvo.`);
       setMsgKind("ok");
     } catch {
       setMsg("Erro de rede ao salvar campeonato.");
@@ -434,7 +435,7 @@ export default function AdminGamesPage() {
               >
                 {championships.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.name} ({c.year}) — {c.active ? "Ativo" : "Encerrado"} [{c.total_rounds} rod. / padrão {c.games_per_round} jogos]
+                    {formatChampLabel(c.name, c.year)} — {c.active ? "Ativo" : "Encerrado"} [{c.total_rounds} rod. / padrão {c.games_per_round} jogos]
                   </option>
                 ))}
               </select>
