@@ -30,6 +30,38 @@ const TEAM_BADGES: Record<string, string> = {
     "vitoria": "/escudos/Vitoria_2025.svg",
 };
 
+const TEAM_SHORT: Record<string, string> = {
+    "athletico-pr": "CAP",
+    "athletico": "CAP",
+    "athletico paranaense": "CAP",
+    "atletico paranaense": "CAP",
+    "atletico-mg": "CAM",
+    "atletico mineiro": "CAM",
+    "bahia": "BAH",
+    "bragantino": "RBB",
+    "red bull bragantino": "RBB",
+    "corinthians": "COR",
+    "coritiba": "CFC",
+    "cruzeiro": "CRU",
+    "flamengo": "FLA",
+    "fluminense": "FLU",
+    "fortaleza": "FOR",
+    "gremio": "GRE",
+    "juventude": "JUV",
+    "mirassol": "MIR",
+    "novorizontino": "NOV",
+    "gremio novorizontino": "NOV",
+    "palmeiras": "PAL",
+    "santos": "SAN",
+    "sao paulo": "SAO",
+    "sao-paulo": "SAO",
+    "vasco": "VAS",
+    "vasco da gama": "VAS",
+    "vila nova": "VIL",
+    "vilanova": "VIL",
+    "vitoria": "VIT",
+};
+
 function normalizeTeamName(name: string): string {
     return name
         .normalize("NFD")
@@ -42,4 +74,10 @@ export function getTeamBadge(teamName: string): string | null {
     if (!teamName) return null;
     const key = normalizeTeamName(teamName);
     return TEAM_BADGES[key] ?? null;
+}
+
+export function getTeamShortName(teamName: string): string {
+    if (!teamName) return "";
+    const key = normalizeTeamName(teamName);
+    return TEAM_SHORT[key] ?? teamName.slice(0, 3).toUpperCase();
 }

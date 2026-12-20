@@ -1,6 +1,6 @@
 "use client";
 
-import { getTeamBadge } from "@/lib/badges";
+import { getTeamBadge, getTeamShortName } from "@/lib/badges";
 import { formatChampLabel } from "@/lib/season";
 import { useEffect, useState } from "react";
 
@@ -318,7 +318,7 @@ export default function PalpitarPage() {
                     onClick={() => sendPick(g.id, "TEAM1")}
                     disabled={busyKey !== null || !!data?.isRevealed}
                     className={[
-                      "flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold border transition active:scale-[0.99]",
+                      "flex items-center justify-center gap-1.5 rounded-xl px-2 sm:px-3 py-2 text-sm font-semibold border transition active:scale-[0.99]",
                       current === "TEAM1"
                         ? "bg-emerald-600 text-white border-emerald-600"
                         : "bg-white text-slate-900 border-slate-300 hover:bg-slate-50",
@@ -332,7 +332,12 @@ export default function PalpitarPage() {
                     ) : (
                       <>
                         <TeamBadge team={g.team1} size={18} />
-                        <span className="truncate">{g.team1}</span>
+                        <span className="sm:hidden">
+                          {getTeamShortName(g.team1)}
+                        </span>
+                        <span className="hidden sm:inline truncate">
+                          {g.team1}
+                        </span>
                       </>
                     )}
                   </button>
@@ -341,7 +346,7 @@ export default function PalpitarPage() {
                     onClick={() => sendPick(g.id, "DRAW")}
                     disabled={busyKey !== null || !!data?.isRevealed}
                     className={[
-                      "rounded-xl px-3 py-2 text-sm font-semibold border transition active:scale-[0.99]",
+                      "rounded-xl px-2 sm:px-3 py-2 text-sm font-semibold border transition active:scale-[0.99]",
                       current === "DRAW"
                         ? "bg-emerald-600 text-white border-emerald-600"
                         : "bg-white text-slate-900 border-slate-300 hover:bg-slate-50",
@@ -357,7 +362,7 @@ export default function PalpitarPage() {
                     onClick={() => sendPick(g.id, "TEAM2")}
                     disabled={busyKey !== null || !!data?.isRevealed}
                     className={[
-                      "flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold border transition active:scale-[0.99]",
+                      "flex items-center justify-center gap-1.5 rounded-xl px-2 sm:px-3 py-2 text-sm font-semibold border transition active:scale-[0.99]",
                       current === "TEAM2"
                         ? "bg-emerald-600 text-white border-emerald-600"
                         : "bg-white text-slate-900 border-slate-300 hover:bg-slate-50",
@@ -371,7 +376,12 @@ export default function PalpitarPage() {
                     ) : (
                       <>
                         <TeamBadge team={g.team2} size={18} />
-                        <span className="truncate">{g.team2}</span>
+                        <span className="sm:hidden">
+                          {getTeamShortName(g.team2)}
+                        </span>
+                        <span className="hidden sm:inline truncate">
+                          {g.team2}
+                        </span>
                       </>
                     )}
                   </button>
