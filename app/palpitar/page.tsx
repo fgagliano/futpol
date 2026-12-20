@@ -1,5 +1,6 @@
 "use client";
 
+import { getTeamBadge } from "@/lib/badges";
 import { formatChampLabel } from "@/lib/season";
 import { useEffect, useState } from "react";
 
@@ -44,6 +45,20 @@ function Badge({ revealed }: { revealed: boolean }) {
     <span className="rounded-full bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-100">
       ABERTO
     </span>
+  );
+}
+
+function TeamBadge({ team, size = 20 }: { team: string; size?: number }) {
+  const src = getTeamBadge(team);
+  if (!src) return null;
+  return (
+    <img
+      src={src}
+      alt={team}
+      width={size}
+      height={size}
+      className="inline-block shrink-0 object-contain"
+    />
   );
 }
 
@@ -277,9 +292,12 @@ export default function PalpitarPage() {
               >
                 <div className="flex items-start justify-between gap-4">
                   <div>
-                    <div className="text-sm font-semibold text-slate-900">
-                      {g.team1} <span className="text-slate-400">x</span>{" "}
-                      {g.team2}
+                    <div className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-slate-900">
+                      <span>{g.team1}</span>
+                      <TeamBadge team={g.team1} size={20} />
+                      <span className="text-slate-400">x</span>
+                      <TeamBadge team={g.team2} size={20} />
+                      <span>{g.team2}</span>
                     </div>
                     <div className="mt-1 text-xs text-slate-500">
                       {fmt(g.kickoff_at)}
@@ -300,7 +318,7 @@ export default function PalpitarPage() {
                     onClick={() => sendPick(g.id, "TEAM1")}
                     disabled={busyKey !== null || !!data?.isRevealed}
                     className={[
-                      "rounded-xl px-3 py-2 text-sm font-semibold border transition active:scale-[0.99]",
+                      "flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold border transition active:scale-[0.99]",
                       current === "TEAM1"
                         ? "bg-emerald-600 text-white border-emerald-600"
                         : "bg-white text-slate-900 border-slate-300 hover:bg-slate-50",
@@ -309,7 +327,14 @@ export default function PalpitarPage() {
                         : "",
                     ].join(" ")}
                   >
-                    {busyKey === `${g.id}:TEAM1` ? "Salvando…" : g.team1}
+                    {busyKey === `${g.id}:TEAM1` ? (
+                      "Salvando…"
+                    ) : (
+                      <>
+                        <TeamBadge team={g.team1} size={18} />
+                        <span className="truncate">{g.team1}</span>
+                      </>
+                    )}
                   </button>
 
                   <button
@@ -332,7 +357,7 @@ export default function PalpitarPage() {
                     onClick={() => sendPick(g.id, "TEAM2")}
                     disabled={busyKey !== null || !!data?.isRevealed}
                     className={[
-                      "rounded-xl px-3 py-2 text-sm font-semibold border transition active:scale-[0.99]",
+                      "flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold border transition active:scale-[0.99]",
                       current === "TEAM2"
                         ? "bg-emerald-600 text-white border-emerald-600"
                         : "bg-white text-slate-900 border-slate-300 hover:bg-slate-50",
@@ -341,7 +366,14 @@ export default function PalpitarPage() {
                         : "",
                     ].join(" ")}
                   >
-                    {busyKey === `${g.id}:TEAM2` ? "Salvando…" : g.team2}
+                    {busyKey === `${g.id}:TEAM2` ? (
+                      "Salvando…"
+                    ) : (
+                      <>
+                        <TeamBadge team={g.team2} size={18} />
+                        <span className="truncate">{g.team2}</span>
+                      </>
+                    )}
                   </button>
                 </div>
 
