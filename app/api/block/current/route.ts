@@ -39,13 +39,28 @@ export async function GET(req: Request) {
     return res;
   }
 
-  const [block] = await sql`
-    select id, round
-    from public.blocks
-    where championship_id = ${championship.id}
-    order by round desc
+  // 1) Próxima rodada ainda aberta para palpites (menor round com kickoff futuro)
+  let [block] = await sql`
+    select b.id, b.round
+    from public.blocks b
+    join public.games g on g.block_id = b.id
+    where b.championship_id = ${championship.id}
+    group by b.id, b.round
+    having min(g.kickoff_at) > now()
+    order by b.round asc
     limit 1
   `;
+
+  // 2) Fallback: se todas as rodadas cadastradas já começaram/encerraram, pega a última
+  if (!block) {
+    [block] = await sql`
+      select id, round
+      from public.blocks
+      where championship_id = ${championship.id}
+      order by round desc
+      limit 1
+    `;
+  }
 
   if (!block) {
     const res = NextResponse.json({

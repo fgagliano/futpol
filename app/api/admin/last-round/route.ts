@@ -25,8 +25,29 @@ export async function GET(req: Request) {
       );
     }
 
-    const rows = await sql<{ last_round: number | null }[]>`
-      select max(b.round)::int as last_round
+    // 1) Maior rodada já iniciada (kickoff <= now) ou que já tenha algum placar lançado
+    const startedRows = await sql<{ target_round: number | null }[]>`
+      select max(b.round)::int as target_round
+      from public.blocks b
+      join public.games g on g.block_id = b.id
+      where b.championship_id = ${championship.id}
+      group by b.id, b.round
+      having min(g.kickoff_at) <= now()
+          or count(g.score1) > 0
+      order by b.round desc
+      limit 1
+    `;
+
+    if (startedRows?.[0]?.target_round) {
+      return NextResponse.json(
+        { lastRound: startedRows[0].target_round },
+        { headers: { "Cache-Control": "no-store, max-age=0" } }
+      );
+    }
+
+    // 2) Fallback (campeonato ainda não começou): abre na menor rodada cadastrada (ex.: Rodada 1)
+    const firstRows = await sql<{ first_round: number | null }[]>`
+      select min(b.round)::int as first_round
       from public.blocks b
       where b.championship_id = ${championship.id}
         and exists (
@@ -36,10 +57,8 @@ export async function GET(req: Request) {
         )
     `;
 
-    const last = rows?.[0]?.last_round ?? null;
-
     return NextResponse.json(
-      { lastRound: last ?? 1 },
+      { lastRound: firstRows?.[0]?.first_round ?? 1 },
       { headers: { "Cache-Control": "no-store, max-age=0" } }
     );
   } catch {
