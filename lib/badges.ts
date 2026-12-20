@@ -1,4 +1,5 @@
 const TEAM_BADGES: Record<string, string> = {
+    // Série A 2027
     "athletico-pr": "/escudos/Athletico-PR.svg",
     "athletico": "/escudos/Athletico-PR.svg",
     "athletico paranaense": "/escudos/Athletico-PR.svg",
@@ -28,9 +29,26 @@ const TEAM_BADGES: Record<string, string> = {
     "vila nova": "/escudos/vilanova.svg",
     "vilanova": "/escudos/vilanova.svg",
     "vitoria": "/escudos/Vitoria_2025.svg",
+
+    // Baianão 2027
+    "feira": "/escudos/feira-forte-svg-83032.svg",
+    "feira forte": "/escudos/feira-forte-svg-83032.svg",
+    "flu de feira": "/escudos/Fluminense_de_feira.svg",
+    "fluminense de feira": "/escudos/Fluminense_de_feira.svg",
+    "fluminense-ba": "/escudos/Fluminense_de_feira.svg",
+    "galicia": "/escudos/galicia.svg",
+    "jacuipense": "/escudos/Jacuipense.svg",
+    "jequie": "/escudos/Jequié.svg",
+    "juazeirense": "/escudos/sociedade-desportiva-juazeirense-svg-79065.svg",
+    "porto": "/escudos/Porto-BA.svg",
+    "porto-ba": "/escudos/Porto-BA.svg",
+    "porto sport club": "/escudos/Porto-BA.svg",
+    "ssa": "/escudos/ssa-svg.svg",
+    "ssa fc": "/escudos/ssa-svg.svg",
 };
 
 const TEAM_SHORT: Record<string, string> = {
+    // Série A 2027
     "athletico-pr": "CAP",
     "athletico": "CAP",
     "athletico paranaense": "CAP",
@@ -60,6 +78,22 @@ const TEAM_SHORT: Record<string, string> = {
     "vila nova": "VIL",
     "vilanova": "VIL",
     "vitoria": "VIT",
+
+    // Baianão 2027
+    "feira": "FFO",
+    "feira forte": "FFO",
+    "flu de feira": "FLF",
+    "fluminense de feira": "FLF",
+    "fluminense-ba": "FLF",
+    "galicia": "GAL",
+    "jacuipense": "JAC",
+    "jequie": "JEQ",
+    "juazeirense": "JUA",
+    "porto": "POR",
+    "porto-ba": "POR",
+    "porto sport club": "POR",
+    "ssa": "SSA",
+    "ssa fc": "SSA",
 };
 
 function normalizeTeamName(name: string): string {
