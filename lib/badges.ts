@@ -159,11 +159,11 @@ const TEAM_SHORT: Record<string, string> = {
     "vitoria": "VIT",
 
     // Baianão 2027
-    "feira": "FFO",
-    "feira forte": "FFO",
-    "flu de feira": "FLF",
-    "fluminense de feira": "FLF",
-    "fluminense-ba": "FLF",
+    "feira": "FFC",
+    "feira forte": "FFC",
+    "flu de feira": "FLU",
+    "fluminense de feira": "FLU",
+    "fluminense-ba": "FLU",
     "galicia": "GAL",
     "jacuipense": "JAC",
     "jequie": "JEQ",
